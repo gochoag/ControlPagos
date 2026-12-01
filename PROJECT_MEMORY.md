@@ -16,6 +16,63 @@ Bitácora para ponerse al día rápido: qué se hizo y qué se decidió, por fec
 
 ---
 
+## 2026-11-15 — Plugin de diseño Impeccable
+
+- Plugin `impeccable` instalado (scope usuario) con `claude plugin install impeccable@impeccable`: en la extensión de VS Code no existe `/plugin`.
+- `/impeccable init` → [PRODUCT.md](PRODUCT.md): un solo usuario, uso igual en celular y PC, clases particulares cobradas por hora y reporte por WhatsApp como flujo central. Todavía no hay `DESIGN.md`.
+- `/impeccable critique el resumen`: 19/40. Plan acordado: harden → layout → distill → quieter → colorize → adapt → harden modales → polish.
+- **harden del Resumen (hecho):**
+  - Contadores reales de personas con saldo, en lugar de "12 pendientes" / "3 deudas".
+  - Si la primera carga falla, se muestra un panel de error con "Reintentar" en vez de `$0.00`; una recarga fallida conserva los últimos datos buenos.
+  - Fallo de red con mensaje en español.
+  - Aviso flotante con variante de error y `aria-live`; "Cargando tus datos…" al abrir.
+  - Membresías: la insignia refleja `active`, "Cancelar" pasa a "Eliminar" y editar no reactiva.
+- **layout del Resumen (hecho):**
+  - Orden nuevo: primero el balance neto en grande; después los paneles "Me deben" y "Debo" (las 5 personas con más saldo, botón de copiar el reporte de WhatsApp, "Ver detalle" y "Agregar"); al final una franja de accesos a clases, ahorros y membresías con el próximo pago.
+  - Se eliminaron `createSummaryCard`, "Acciones Rápidas" y el CSS `.dashboard-card`.
+  - Nombres escapados con `escapeHtml`.
+- **distill del Resumen (hecho):** el saldo de la barra lateral se oculta en el Resumen (el balance neto ya lo encabeza), sin frase explicativa bajo el balance, "Ver detalle" siempre, y se quitó la clase `.glass` sin uso.
+- **quieter (hecho):**
+  - Logo de la barra lateral sin texto degradado.
+  - Tarjeta de saldo de la barra lateral plana: ya no morada, y su `h3` pasa a `p`.
+  - Fondo principal sin degradado y menú activo sin sombra.
+  - Totales de los paneles en semibold; el único ancla en negrita es el balance neto.
+  - La animación de entrada solo al cambiar de sección: 6 px, 200 ms, ease-out-quart.
+- **colorize (hecho):**
+  - **Opacidad en los colores del tema:** `tailwind.config.cjs` mapea cada color del tema con `color-mix()`, así que ya se generan las clases como `bg-gray-800/50`. Antes Tailwind las omitía y en toda la app esas superficies se veían sin fondo y con bordes claros.
+  - **Nuevo rol de acción:** `--theme-action` / `--theme-action-hover` (`brand-600` / `brand-700`), con texto blanco ≥ 4.5:1 en los tres temas; sustituye a `--theme-accent-hover`. El hover de los botones oscurece en vez de aclarar.
+  - **Botones de peligro y éxito:** rose-600 → rose-700, emerald-700 → emerald-800.
+  - Se quitaron los halos `shadow-*-500/20`.
+  - **Bloqueo y login** con los colores del tema, en lugar de slate/teal fijos.
+  - **Barra inferior y barra de desplazamiento** con variables del tema.
+  - **`theme-color`:** sigue al tema (`applyTheme`); valor inicial `#071b25` también en el manifest y en `offline.html`.
+  - **Pendiente:** el login no lee el tema guardado y siempre usa Green Cascade.
+- **adapt del Resumen en el celular (hecho):**
+  - Botón "+" en la barra inferior (entre Pagar y Clases). Abre un menú de registro rápido con "Me deben", "Debo" y "Clase", que se cierra con Esc, al tocar fuera o al navegar.
+  - Etiquetas de la barra inferior a 12 px (antes 10.9 px).
+  - Títulos del formulario: "Registrar lo que me deben" / "Registrar lo que debo", en vez de "Registrar Cobro (Deuda ajena)" / "Registrar Deuda (Propia)".
+- **harden de los modales (hecho):**
+  - **Doble toque:** un segundo toque en Eliminar borraba otro registro, y uno en Guardar duplicaba el registro. Ahora los dos botones se desactivan al primer toque (`openConfirmModal`, `closeModal`).
+  - **Accesibilidad:** `role="dialog"` / `alertdialog` con `aria-modal` y títulos enlazados. Los títulos pasan de `h3` a `h2`, y la X tiene `aria-label="Cerrar"`.
+  - **Teclado:** Esc cierra el diálogo de arriba, Tab queda dentro del diálogo y el foco vuelve al botón que lo abrió. Al abrir, el foco va al primer campo del formulario o a "Cancelar" en la confirmación.
+  - Las tres confirmaciones de borrado pasan por `openConfirmModal`.
+  - **Capas:** formulario `z-[70]`, confirmación `z-[80]` y aviso `z-[90]`. Antes la cabecera (`z-[60]`) quedaba encima del formulario.
+- **polish del Resumen (hecho, 2026-11-16):** revisado con capturas a 390, 820, 1280 y 1440 px en estados con datos, vacío y error de carga; la consola sale limpia.
+  - Totales de "Me deben" / "Debo" en $0.00 sin verde ni rojo, igual que el balance neto (con test).
+  - "Agregar" y el botón de copiar alineados al borde derecho del panel (`-mr-3`); accesos inferiores con `px-5`, igual que los paneles.
+  - Selección de texto con el color del tema (`::selection`).
+- **Temas nuevos y barra inferior (2026-11-16):**
+  - Se quitaron Deep Purple y Midnight Blue. Se agregaron 5 temas apagados a prueba: Pizarra, Musgo, Arena, Terracota y Niebla (el más claro). Son grises oscuros sin llegar a negro, con texto hueso y acentos poco saturados, y todos los pares miden ≥ 4.5:1. Green Cascade queda tal cual. El usuario eligió quedarse con **Musgo, Arena y Niebla**; Pizarra y Terracota se quitaron. Temas finales: Green Cascade, Musgo, Arena, Niebla.
+  - Nuevos tokens: `--theme-strong` (lo que antes era `#fff`), `--theme-positive` y `--theme-negative`. En `tailwind.config.cjs`, `white`, `emerald-400` y `rose-400` pasan a esos tokens, así que los montos y los títulos siguen al tema.
+  - Si el `themeIndex` guardado ya no existe, se vuelve a Green Cascade (con test).
+  - El selector de temas se genera con un bucle Jinja; cada muestra lleva su `data-theme`.
+  - **Rojos suavizados:** toda la familia `rose` sigue al tema. 300/400/500 usan `--theme-negative`, y 600/700 usan los nuevos `--theme-danger` / `--theme-danger-hover`: un rojo ladrillo apagado, con texto ≥ 5.4:1 en los 4 temas. También cambió Green Cascade (`#a23c4e` en lugar de `rose-600` carmín). El botón de eliminar del celular (`.group-delete`) ya no usa rgba fijos.
+  - **Filas de registro en el celular:** borrar ya no va con `position: absolute` arriba a la derecha, separado del lápiz. Editar y borrar quedan juntos bajo el monto, redondos de 40 px; las notas usan lo mismo (`record-actions`). En las cabeceras de grupo, el nombre largo se recorta a una línea con "…" para no chocar con editar/copiar.
+  - **Formulario rápido arriba:** "Agregar nuevo registro a X" pasa del final del grupo desplegado al principio, justo bajo la cabecera, en celular y PC. Antes, un cliente con muchos registros obligaba a bajar hasta el final para anotar algo (con test). Los registros siguen del más antiguo al más nuevo.
+  - Barra inferior: Resumen · Cobrar · **+** · Pagar · Más. "Horas Clases" pasa al menú "Más", y "Más" se marca cuando estás en Clases, Ahorros o Membresías.
+
+---
+
 ## 2026-11-14 — Paso de PythonAnywhere al VPS
 
 **Avance (tarde)**

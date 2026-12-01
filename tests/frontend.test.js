@@ -31,10 +31,10 @@ test('contact helper merges names without duplicates', () => {
 });
 
 function loadApp() {
-  const panel = { classList: { add() {}, remove() {} } };
+  const panel = { classList: { add() {}, remove() {} }, focus() {} };
   const elements = {
     'modal-container': {
-      classList: { add() {}, remove() {} },
+      classList: { add() {}, remove() {}, contains() { return true; } },
       querySelector() { return panel; },
     },
     'modal-title': { textContent: '' },
@@ -60,8 +60,33 @@ function loadApp() {
     setTimeout,
   };
   vm.runInNewContext(fs.readFileSync(appPath, 'utf8'), context);
-  return { app: window.app, elements };
+  return { app: window.app, elements, context };
 }
+
+test('a saved theme index that no longer exists falls back to Green Cascade', () => {
+  const { app, context } = loadApp();
+  app.applyTheme = () => {};
+  for (const [saved, expected] of [['3', 3], ['9', 0], ['abc', 0], [null, 0]]) {
+    context.localStorage.getItem = () => saved;
+    app.loadTheme();
+    expect(app.currentThemeIndex).toBe(expected);
+  }
+});
+
+test('the quick-entry form comes before the records, so long histories do not bury it', () => {
+  const { app } = loadApp();
+  app.data = {
+    receivables: Array.from({ length: 30 }, (_, i) => ({ id: i + 1, name: 'Ana', amount: '1', desc: `Consumo ${i + 1}`, date: '2026-11-01T10:00:00Z' })),
+    receivableContacts: [], payables: [], classes: [], memberships: [], savings: [],
+  };
+  const container = { innerHTML: '' };
+
+  app.renderGenericList(container, 'receivables', 'Por Cobrar', 'bg-emerald-500/10');
+
+  const html = container.innerHTML;
+  expect(html.indexOf('Agregar nuevo registro a Ana')).toBeGreaterThan(-1);
+  expect(html.indexOf('Agregar nuevo registro a Ana')).toBeLessThan(html.indexOf('Consumo 1<'));
+});
 
 test('receivable and contact forms contain no phone inputs', () => {
   const { app, elements } = loadApp();
@@ -244,4 +269,167 @@ test('mobile app points to the production domain over HTTPS', () => {
   const config = JSON.parse(fs.readFileSync(path.join(projectRoot, 'mobile', 'capacitor.config.json'), 'utf8'));
   expect(config.server.url).toBe('https://controlpagos.cfd');
   expect(config.server.cleartext).toBe(false);
+});
+
+function loadApi(fakeApp, fetchImpl = fetch) {
+  const context = {
+    window: { app: fakeApp, addEventListener() {}, location: { assign() {} } },
+    document: { querySelector() { return null; }, querySelectorAll() { return []; }, getElementById() { return null; } },
+    navigator: { onLine: true },
+    localStorage: { removeItem() {} },
+    Headers, FormData, fetch: fetchImpl, console: { ...console, error() {} }, JSON, Map, Promise,
+  };
+  vm.runInNewContext(fs.readFileSync(apiPath, 'utf8'), context);
+  return fakeApp;
+}
+
+test('a failed first load records the error instead of passing off empty data as real', async () => {
+  const toasts = [];
+  const fakeApp = loadApi({ receivableData: require(helperPath), showToast: (msg, type) => toasts.push([msg, type]) }, async () => {
+    throw new TypeError('Failed to fetch');
+  });
+
+  expect(await fakeApp.loadData()).toBe(false);
+  expect(fakeApp._serverData).toBeNull();
+  expect(fakeApp._loadError).toBe('No hay conexión con el servidor');
+  expect(toasts).toEqual([['No hay conexión con el servidor', 'error']]);
+});
+
+test('a failed reload keeps the last good data', async () => {
+  const good = { receivables: [{ id: 1, name: 'Ana', amount: 10 }] };
+  const fakeApp = loadApi({ receivableData: require(helperPath), showToast() {}, data: good }, async () => {
+    throw new TypeError('Failed to fetch');
+  });
+  fakeApp._serverData = good;
+
+  await fakeApp.loadData();
+  expect(fakeApp.data).toBe(good);
+});
+
+test('navigate shows the load error with a retry instead of $0.00 when nothing ever loaded', () => {
+  const { app, elements } = loadApp();
+  const message = { textContent: '' };
+  elements['main-view'] = { innerHTML: '', classList: { remove() {} }, querySelector() { return message; } };
+  app._loadError = 'No hay conexión con el servidor';
+  app._serverData = null;
+
+  app.navigate('dashboard');
+
+  expect(elements['main-view'].innerHTML).toContain('Reintentar');
+  expect(elements['main-view'].innerHTML).not.toContain('$0.00');
+  expect(message.textContent).toBe('No hay conexión con el servidor');
+});
+
+test('dashboard counts the people with a pending balance, not fixed text', () => {
+  const { app } = loadApp();
+  app.data = {
+    receivables: [
+      { id: 1, name: 'Ana', amount: '10' },
+      { id: 2, name: 'Ana', amount: '-10' },
+      { id: 3, name: 'Beto', amount: '5' },
+      { id: 4, name: 'Caro', amount: '', isNote: true, desc: 'recordar' },
+    ],
+    receivableContacts: [],
+    payables: [{ id: 5, name: 'Tienda', amount: '3' }, { id: 6, name: 'Gualpa', amount: '2' }],
+    classes: [], memberships: [], savings: [],
+  };
+  const container = { innerHTML: '' };
+
+  app.renderDashboard(container);
+
+  expect(container.innerHTML).toContain('Te deben 1 persona');
+  expect(container.innerHTML).toContain('Les debes a 2 personas');
+  expect(container.innerHTML).not.toContain('12 pendientes');
+
+  app.data.receivables = [];
+  app.data.payables = [];
+  app.renderDashboard(container);
+  expect(container.innerHTML).toContain('Nadie te debe');
+  expect(container.innerHTML).toContain('No debes nada');
+  // Un total en cero no es ni ganancia ni deuda: sin verde ni rojo.
+  expect(container.innerHTML).not.toContain('text-emerald-400');
+  expect(container.innerHTML).not.toContain('text-rose-400');
+});
+
+test('dashboard leads with the net balance and lists who owes, biggest first, escaped', () => {
+  const { app } = loadApp();
+  app.data = {
+    receivables: [
+      { id: 1, name: 'Ana', amount: '5' },
+      { id: 2, name: 'Beto <b>"x"', amount: '50' },
+    ],
+    receivableContacts: [],
+    payables: [{ id: 3, name: 'Tienda', amount: '20' }],
+    classes: [], memberships: [], savings: [],
+  };
+  const container = { innerHTML: '' };
+
+  app.renderDashboard(container);
+  const html = container.innerHTML;
+
+  expect(html.indexOf('Balance neto')).toBeLessThan(html.indexOf('Me deben'));
+  expect(html).toContain('$35.00');
+  expect(html.indexOf('Beto')).toBeLessThan(html.indexOf('Ana'));
+  expect(html).toContain('Beto &lt;b&gt;&quot;x&quot;');
+  expect(html).not.toContain('<b>"x"');
+  expect(html).toContain('aria-label="Copiar reporte de Ana"');
+});
+
+function loadDialogs() {
+  const classes = (hidden) => {
+    const set = new Set(hidden ? ['hidden'] : []);
+    return { add: (...c) => c.forEach((x) => set.add(x)), remove: (...c) => c.forEach((x) => set.delete(x)), contains: (c) => set.has(c) };
+  };
+  const panel = { classList: classes(false) };
+  const elements = {
+    'modal-container': { id: 'modal-container', classList: classes(true), querySelector() { return panel; } },
+    'confirm-modal': { id: 'confirm-modal', classList: classes(true) },
+    'confirm-modal-content': { classList: classes(false) },
+    'confirm-delete-btn': { onclick: null },
+    'confirm-title': { textContent: '' },
+    'confirm-message': { textContent: '' },
+    'modal-save-btn': { onclick: () => {} },
+  };
+  const window = { ControlPagosReportFormatter: {}, ControlPagosReceivableData: require(helperPath) };
+  const context = {
+    window, console, Intl, Date, setTimeout,
+    document: { getElementById: (id) => elements[id] || null, addEventListener() {}, querySelectorAll() { return []; } },
+    localStorage: { getItem() { return null; }, setItem() {} },
+    requestAnimationFrame(callback) { callback(); },
+  };
+  vm.runInNewContext(fs.readFileSync(appPath, 'utf8'), context);
+  return { app: window.app, elements };
+}
+
+test('a double tap on Eliminar deletes only once', () => {
+  const { app, elements } = loadDialogs();
+  let deletes = 0;
+  app.openConfirmModal('¿Borrar?', 'Detalle', () => { deletes += 1; });
+  const confirm = elements['confirm-delete-btn'].onclick;
+  confirm();
+  if (elements['confirm-delete-btn'].onclick) elements['confirm-delete-btn'].onclick();
+  expect(deletes).toBe(1);
+  expect(elements['confirm-title'].textContent).toBe('¿Borrar?');
+});
+
+test('closing the form disarms Guardar so a second tap cannot duplicate the record', () => {
+  const { app, elements } = loadDialogs();
+  app.closeModal();
+  expect(elements['modal-save-btn'].onclick).toBeNull();
+});
+
+test('Escape closes the topmost open dialog', () => {
+  const { app, elements } = loadDialogs();
+  const closed = [];
+  app.closeConfirmModal = () => closed.push('confirm');
+  app.closeModal = () => closed.push('form');
+  const esc = { key: 'Escape', preventDefault() {} };
+  app.handleDialogKeys(esc);
+  expect(closed).toEqual([]);
+  elements['modal-container'].classList.remove('hidden');
+  elements['confirm-modal'].classList.remove('hidden');
+  app.handleDialogKeys(esc);
+  elements['confirm-modal'].classList.add('hidden');
+  app.handleDialogKeys(esc);
+  expect(closed).toEqual(['confirm', 'form']);
 });
