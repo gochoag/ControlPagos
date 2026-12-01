@@ -9,8 +9,9 @@ const app = {
   currentView: "dashboard",
   themes: [
     { id: 'green-cascade', name: 'Green Cascade' },
-    { id: 'deep-purple', name: 'Deep Purple' },
-    { id: 'midnight-blue', name: 'Midnight Blue' }
+    { id: 'musgo', name: 'Musgo' },
+    { id: 'arena', name: 'Arena' },
+    { id: 'niebla', name: 'Niebla' }
   ],
   currentThemeIndex: 0,
   reportFormatter: window.ControlPagosReportFormatter,
@@ -42,36 +43,38 @@ const app = {
     },
 
   navigate(view) {
+    const viewChanged = this.currentView !== view || !this._hasRendered;
+    this._hasRendered = true;
     this.currentView = view;
 
     // Update styling for nav items
     document.querySelectorAll(".nav-item").forEach((el) => {
-      el.classList.remove(
-        "bg-brand-600",
-        "text-white",
-        "shadow-lg",
-        "shadow-brand-500/20"
-      );
+      el.classList.remove("bg-brand-600", "text-white");
       el.classList.add("text-gray-300");
     });
     const activeNav = document.getElementById(`nav-${view}`);
     if (activeNav) {
-      activeNav.classList.add(
-        "bg-brand-600",
-        "text-white",
-        "shadow-lg",
-        "shadow-brand-500/20"
-      );
+      activeNav.classList.add("bg-brand-600", "text-white");
       activeNav.classList.remove("text-gray-300");
     }
     document.querySelectorAll(".mobile-nav-item").forEach((el) => el.classList.remove("is-active"));
-    const activeMobileNav = document.getElementById(`mobile-nav-${view}`);
-    if (activeMobileNav) activeMobileNav.classList.add("is-active");
+    // Clases, Ahorros y Membresías viven en "Más": se marca "Más" para que el celular muestre dónde estás.
+    (document.getElementById(`mobile-nav-${view}`) || document.getElementById("mobile-more-btn"))?.classList.add("is-active");
     document.getElementById("mobile-menu")?.classList.add("hidden");
+    document.getElementById("quick-add-menu")?.classList.add("hidden");
+    document.getElementById("quick-add-btn")?.setAttribute("aria-expanded", "false");
+    // En el Resumen el balance neto ya encabeza la vista; en la barra lateral sería un duplicado.
+    document.getElementById("sidebar-balance-card")?.classList.toggle("hidden", view === "dashboard");
 
     const main = document.getElementById("main-view");
     main.innerHTML = "";
     main.classList.remove("opacity-0");
+
+    // Nunca se cargaron datos reales: mostrar ceros sería mentir sobre los saldos.
+    if (this._loadError && !this._serverData) {
+      this.renderLoadError(main);
+      return;
+    }
 
     // Simple View Router
     switch (view) {
@@ -115,13 +118,14 @@ const app = {
     const reduceMotion = window.matchMedia?.(
       "(max-width: 767px), (prefers-reduced-motion: reduce)"
     )?.matches;
-    if (!reduceMotion && typeof main.animate === "function") {
+    // Solo al cambiar de sección: redibujar la misma vista (búsqueda, guardado) no debe parpadear.
+    if (viewChanged && !reduceMotion && typeof main.animate === "function") {
       main.animate(
         [
-          { opacity: 0, transform: "translateY(10px)" },
+          { opacity: 0, transform: "translateY(6px)" },
           { opacity: 1, transform: "translateY(0)" },
         ],
-        { duration: 300, easing: "ease-out" }
+        { duration: 200, easing: "cubic-bezier(0.25, 1, 0.5, 1)" }
       );
     }
   },
@@ -245,118 +249,158 @@ const app = {
     return grouped;
   },
 
+  // Personas con saldo pendiente, de mayor a menor (> medio centavo, para ignorar restos de coma flotante).
+  getPendingPeople(type) {
+    return Object.entries(this.getGroupedCollection(type))
+      .filter(([, group]) => group.total > 0.005)
+      .map(([name, group]) => ({ name, total: group.total }))
+      .sort((a, b) => b.total - a.total);
+  },
+
+  // Texto del usuario dentro de innerHTML o de un atributo.
+  escapeHtml(value) {
+    const entities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+    return String(value).replace(/[&<>"']/g, (char) => entities[char]);
+  },
+
   // --- RENDERERS ---
 
+  renderLoadError(container) {
+    container.innerHTML = `
+            <div role="alert" class="mx-auto max-w-md rounded-2xl border border-rose-500/30 bg-gray-800/50 p-6 text-center">
+                <i class="fa-solid fa-triangle-exclamation text-2xl text-rose-400" aria-hidden="true"></i>
+                <h2 class="mt-3 text-lg font-semibold text-white">No se pudieron cargar tus datos</h2>
+                <p id="load-error-message" class="mt-2 text-sm text-gray-300"></p>
+                <p class="mt-2 text-sm text-gray-400">Los saldos aparecen cuando se carguen, para no mostrarte cifras equivocadas.</p>
+                <button type="button" onclick="app.retryLoad(this)" class="mt-5 rounded-xl bg-brand-600 px-5 py-2.5 font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
+                    Reintentar
+                </button>
+            </div>
+        `;
+    // textContent: el mensaje viene del servidor o del navegador, nunca como HTML.
+    container.querySelector("#load-error-message").textContent = this._loadError;
+  },
+
   renderDashboard(container) {
-    const totalReceivable = this.data.receivables.reduce(
-      (sum, item) => sum + Number(item.amount || 0),
-      0
-    );
-    const totalPayable = this.data.payables.reduce(
-      (sum, item) => sum + Number(item.amount || 0),
-      0
-    );
-    const totalHours = this.data.classes.reduce(
-      (sum, item) => sum + Number(item.hours || 0),
-      0
-    );
-    const activeMemberships = this.data.memberships.filter(
-      (m) => m.active
-    ).length;
+    const sum = (items, key) =>
+      (items || []).reduce((total, item) => total + Number(item[key] || 0), 0);
+    const totalReceivable = sum(this.data.receivables, "amount");
+    const totalPayable = sum(this.data.payables, "amount");
+    const net = totalReceivable - totalPayable;
+    const netColor = net > 0.005 ? "text-emerald-400" : net < -0.005 ? "text-rose-400" : "text-white";
+    const owingMe = this.getPendingPeople("receivables");
+    const iOwe = this.getPendingPeople("payables");
+    const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+    const people = (count) => plural(count, "persona", "personas");
+
+    const totalHours = sum(this.data.classes, "hours");
+    const students = this.getPendingPeople("classes").length;
+    const savers = this.getPendingPeople("savings").length;
+    const activeMemberships = this.data.memberships.filter((m) => m.active);
+    const today = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD local, como nextPayment
+    const nextPayment = activeMemberships
+      .map((m) => m.nextPayment)
+      .filter((date) => date && date >= today)
+      .sort()[0];
 
     container.innerHTML = `
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                ${this.createSummaryCard(
-                  "Por Cobrar",
-                  this.formatMoney(totalReceivable),
-                  "fa-hand-holding-dollar",
-                  "text-emerald-400",
-                  "from-emerald-500/20 to-teal-500/5",
-                  "12 pendientes"
-                )}
-                ${this.createSummaryCard(
-                  "Por Pagar",
-                  this.formatMoney(totalPayable),
-                  "fa-money-bill-transfer",
-                  "text-rose-400",
-                  "from-rose-500/20 to-pink-500/5",
-                  "3 deudas"
-                )}
-                ${this.createSummaryCard(
-                  "Horas Clases",
-                  totalHours + " hrs",
-                  "fa-clock",
-                  "text-indigo-400",
-                  "from-indigo-500/20 to-blue-500/5",
-                  "Acumuladas"
-                )}
-                ${this.createSummaryCard(
-                  "Membresías",
-                  activeMemberships,
-                  "fa-id-badge",
-                  "text-amber-400",
-                  "from-amber-500/20 to-orange-500/5",
-                  "Activas"
-                )}
+            <section aria-labelledby="net-balance-title">
+                <h2 id="net-balance-title" class="text-sm font-medium text-gray-400">Balance neto</h2>
+                <p class="mt-1 text-4xl md:text-5xl font-bold tracking-tight tabular-nums ${netColor}">${this.formatMoney(net)}</p>
+            </section>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 lg:items-start gap-6">
+                ${this.renderPeoplePanel({
+                  type: "receivables",
+                  title: "Me deben",
+                  total: totalReceivable,
+                  color: "text-emerald-400",
+                  people: owingMe,
+                  summary: owingMe.length ? `Te deben ${people(owingMe.length)}` : "Nadie te debe",
+                  canCopy: true,
+                })}
+                ${this.renderPeoplePanel({
+                  type: "payables",
+                  title: "Debo",
+                  total: totalPayable,
+                  color: "text-rose-400",
+                  people: iOwe,
+                  summary: iOwe.length ? `Les debes a ${people(iOwe.length)}` : "No debes nada",
+                  canCopy: false,
+                })}
             </div>
 
-            <!-- Recent Activity / Quick Actions could go here -->
-            <div class="dashboard-detail-grid grid grid-cols-1 lg:grid-cols-2 gap-6 pt-4">
-                <div class="dashboard-detail-panel bg-gray-800/50 border border-gray-700/50 rounded-2xl p-6 backdrop-blur-xl">
-                    <h3 class="text-lg font-semibold text-white mb-4 flex items-center">
-                        <i class="fa-solid fa-bolt text-yellow-400 mr-2"></i> Acciones Rápidas
-                    </h3>
-                    <div class="grid grid-cols-2 gap-4">
-                        <button onclick="app.openModal('receivables')" class="p-4 rounded-xl bg-gray-700/50 hover:bg-gray-700 border border-gray-600 transition group text-left">
-                            <div class="bg-emerald-500/20 w-10 h-10 rounded-full flex items-center justify-center mb-2 group-hover:scale-110 transition">
-                                <i class="fa-solid fa-plus text-emerald-400"></i>
-                            </div>
-                            <span class="text-gray-300 text-sm">Registrar Cobro</span>
-                        </button>
-                        <button onclick="app.openModal('payables')" class="p-4 rounded-xl bg-gray-700/50 hover:bg-gray-700 border border-gray-600 transition group text-left">
-                             <div class="bg-rose-500/20 w-10 h-10 rounded-full flex items-center justify-center mb-2 group-hover:scale-110 transition">
-                                <i class="fa-solid fa-plus text-rose-400"></i>
-                            </div>
-                            <span class="text-gray-300 text-sm">Registrar Deuda</span>
-                        </button>
-                    </div>
-                </div>
-                
-                <div class="dashboard-detail-panel bg-gray-800/50 border border-gray-700/50 rounded-2xl p-6 backdrop-blur-xl">
-                    <h3 class="text-lg font-semibold text-white mb-4">Estado Financiero</h3>
-                    <div class="flex items-center justify-between p-4 bg-gray-700/30 rounded-xl mb-3">
-                         <span class="text-gray-400">Balance Neto</span>
-                         <span class="text-2xl font-bold ${
-                           totalReceivable - totalPayable >= 0
-                             ? "text-emerald-400"
-                             : "text-rose-400"
-                         }">
-                            ${this.formatMoney(totalReceivable - totalPayable)}
-                         </span>
-                    </div>
-                    <p class="text-xs text-center text-gray-500">Calculado automáticamente basado en tus registros.</p>
-                </div>
-            </div>
+            <section aria-label="Otros registros" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                ${this.renderDashboardShortcut(
+                  "classes",
+                  "Horas de clase",
+                  `${totalHours} h`,
+                  students ? plural(students, "alumno", "alumnos") : "Sin clases registradas"
+                )}
+                ${this.renderDashboardShortcut(
+                  "savings",
+                  "Ahorros",
+                  this.formatMoney(sum(this.data.savings, "amount")),
+                  savers ? people(savers) : "Sin ahorros"
+                )}
+                ${this.renderDashboardShortcut(
+                  "memberships",
+                  "Membresías",
+                  plural(activeMemberships.length, "activa", "activas"),
+                  nextPayment
+                    ? `Próximo pago: ${new Date(nextPayment + "T00:00:00").toLocaleDateString("es-EC", { day: "numeric", month: "short" })}`
+                    : "Sin pagos próximos"
+                )}
+            </section>
         `;
   },
 
-  createSummaryCard(title, value, icon, colorClass, gradientClass, subtitle) {
+  // Panel "Me deben" / "Debo": las 5 personas con más saldo y el acceso a la lista completa.
+  renderPeoplePanel({ type, title, total, color, people, summary, canCopy }) {
+    const rows = people.slice(0, 5).map(({ name, total: amount }) => {
+      const safeName = this.escapeHtml(name);
+      const copyButton = canCopy
+        ? `<button type="button" onclick="app.copyGroupDetails(${this.escapeHtml(JSON.stringify(name))}, '${type}')" class="shrink-0 -mr-3 w-10 h-10 rounded-full flex items-center justify-center text-gray-400 hover:text-white hover:bg-white/10 transition-colors" aria-label="Copiar reporte de ${safeName}" title="Copiar reporte para WhatsApp">
+                            <i class="fa-regular fa-copy" aria-hidden="true"></i>
+                        </button>`
+        : "";
+      return `
+                    <li class="flex items-center gap-3 ${canCopy ? "py-1" : "py-2.5"}">
+                        <span class="min-w-0 flex-1 truncate text-gray-200" title="${safeName}">${safeName}</span>
+                        <span class="shrink-0 font-semibold tabular-nums text-white">${this.formatMoney(amount)}</span>
+                        ${copyButton}
+                    </li>`;
+    }).join("");
+
     return `
-            <div class="dashboard-card bg-gradient-to-br ${gradientClass} border border-white/5 rounded-2xl p-6 backdrop-blur-md relative overflow-hidden group">
-                <div class="absolute -right-4 -top-4 opacity-10 group-hover:opacity-20 transition-opacity">
-                    <i class="fa-solid ${icon} text-9xl ${colorClass}"></i>
+            <section aria-labelledby="panel-${type}-title" class="rounded-2xl border border-gray-700 bg-gray-800 p-5">
+                <div class="flex items-baseline justify-between gap-3">
+                    <h2 id="panel-${type}-title" class="text-lg font-semibold text-white">${title}</h2>
+                    <span class="text-lg font-semibold tabular-nums ${total > 0.005 ? color : "text-white"}">${this.formatMoney(total)}</span>
                 </div>
-                <div class="relative z-10">
-                    <div class="flex items-center justify-between mb-4">
-                        <span class="text-gray-400 font-medium">${title}</span>
-                        <div class="summary-icon w-10 h-10 rounded-full bg-white/5 flex items-center justify-center backdrop-blur-sm">
-                            <i class="fa-solid ${icon} ${colorClass}"></i>
-                        </div>
-                    </div>
-                    <h2 class="text-3xl font-bold text-white mb-1">${value}</h2>
-                    <p class="text-xs text-gray-500">${subtitle}</p>
+                <p class="text-sm text-gray-400">${summary}</p>
+                ${rows ? `<ul class="mt-3 divide-y divide-gray-700">${rows}</ul>` : ""}
+                <div class="mt-3 flex items-center justify-between gap-3 border-t border-gray-700 pt-3">
+                    <button type="button" onclick="app.navigate('${type}')" class="py-2 text-sm font-medium text-brand-400 hover:text-white transition-colors">
+                        Ver detalle
+                    </button>
+                    <button type="button" onclick="app.openModal('${type}')" class="-mr-3 rounded-lg px-3 py-2 text-sm font-medium text-gray-300 hover:text-white hover:bg-white/5 transition-colors">
+                        <i class="fa-solid fa-plus mr-1" aria-hidden="true"></i>Agregar
+                    </button>
                 </div>
-            </div>
+            </section>
+        `;
+  },
+
+  renderDashboardShortcut(view, label, value, detail) {
+    return `
+            <button type="button" onclick="app.navigate('${view}')" class="flex items-center justify-between gap-3 sm:block rounded-2xl border border-gray-700 bg-gray-800 px-5 py-3 text-left hover:bg-gray-700 transition-colors">
+                <span class="text-sm text-gray-400 sm:block">${label}</span>
+                <span class="text-right sm:text-left">
+                    <span class="block font-semibold tabular-nums text-white sm:mt-1 sm:text-xl">${value}</span>
+                    <span class="block text-xs text-gray-400">${detail}</span>
+                </span>
+            </button>
         `;
   },
 
@@ -379,7 +423,7 @@ const app = {
                     <h2 class="text-2xl font-bold text-white">${title}</h2>
                     <p class="text-gray-400 text-sm mt-1">Gestión por persona/entidad</p>
                 </div>
-                <button onclick="app.openModal('${type}')" class="add-record-btn bg-brand-600 hover:bg-brand-500 text-white px-5 py-2.5 rounded-xl shadow-lg shadow-brand-500/20 flex items-center space-x-2 transition-all active:scale-95">
+                <button onclick="app.openModal('${type}')" class="add-record-btn bg-brand-600 hover:bg-brand-700 text-white px-5 py-2.5 rounded-xl flex items-center space-x-2 transition-all active:scale-95">
                     <i class="fa-solid fa-plus"></i>
                     <span>Agregar Nuevo</span>
                 </button>
@@ -460,6 +504,17 @@ const app = {
                     <!-- Body (Collapsed by default unless previously open) -->
                     <div id="body-${cleanId}" class="${this.currentAccordionState && this.currentAccordionState[cleanId] ? '' : 'hidden'} border-t border-gray-700/50 bg-gray-900/50">
                         <div class="p-2 space-y-1">
+                            <!-- Arriba: con muchos registros, registrar uno nuevo no debe exigir bajar hasta el final. -->
+                            <div class="p-4 mb-2 bg-gray-800/50 rounded-xl border border-dashed border-gray-700">
+                                <p class="text-xs text-brand-400 font-bold mb-2 uppercase tracking-wide">Agregar nuevo registro a ${key}</p>
+                                <div class="inline-entry flex flex-col md:flex-row gap-2">
+                                     <input onkeyup="if(event.key === 'Enter') app.saveInlineItem('${type}', '${escapedKey}', '${cleanId}')" type="number" id="inline-amount-${cleanId}" placeholder="${type === 'classes' ? 'Horas' : 'Monto ($)'}" step="${type === 'classes' ? '0.5' : '0.01'}" class="w-32 bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:ring-1 focus:ring-brand-500 outline-none font-bold">
+                                    <input onkeyup="if(event.key === 'Enter') app.saveInlineItem('${type}', '${escapedKey}', '${cleanId}')" type="text" id="inline-desc-${cleanId}" placeholder="Descripción..." class="flex-1 bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:ring-1 focus:ring-brand-500 outline-none">
+                                    <button onclick="app.saveInlineItem('${type}', '${escapedKey}', '${cleanId}')" class="bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded-lg text-sm transition">
+                                        <i class="fa-solid fa-paper-plane"></i>
+                                    </button>
+                                </div>
+                            </div>
                 `;
 
                 // Individual Items
@@ -473,11 +528,11 @@ const app = {
                                 <p class="text-yellow-200/90 text-sm whitespace-pre-wrap italic">"${subItem.desc}"</p>
                                 <span class="text-xs text-yellow-500/50 mt-1 block">${new Date(subItem.date).toLocaleDateString()}</span>
                             </div>
-                            <div class="flex flex-col items-end pl-4 space-y-2">
+                            <div class="record-actions flex flex-col items-end pl-4 space-y-2">
                                 <button onclick="app.editItem('${type}', ${subItem.originalIndex})" class="text-yellow-500 hover:text-white transition text-xs flex items-center bg-yellow-500/10 hover:bg-yellow-500 px-2 py-1 rounded" title="Editar Nota">
                                     <i class="fa-solid fa-pencil"></i>
                                 </button>
-                                <button onclick="app.deleteItem('${type}', ${subItem.originalIndex})" class="record-delete text-yellow-500 hover:text-white transition text-xs flex items-center bg-yellow-500/10 hover:bg-rose-500 px-2 py-1 rounded">
+                                <button onclick="app.deleteItem('${type}', ${subItem.originalIndex})" class="record-delete text-yellow-500 hover:text-white transition text-xs flex items-center bg-yellow-500/10 hover:bg-rose-700 px-2 py-1 rounded">
                                     <i class="fa-solid fa-trash-can"></i>
                                 </button>
                             </div>
@@ -496,10 +551,10 @@ const app = {
                                     ${type === 'classes' ? subItem.hours + 'h' : this.formatMoney(subItem.amount)}
                                 </span>
                                 <div class="record-actions flex space-x-1 mt-2 opacity-0 group-hover/item:opacity-100 transition">
-                                    <button onclick="app.editItem('${type}', ${subItem.originalIndex})" class="text-brand-400 hover:text-white text-xs flex items-center bg-brand-500/10 hover:bg-brand-500 px-2 py-1 rounded" title="Editar">
+                                    <button onclick="app.editItem('${type}', ${subItem.originalIndex})" class="text-brand-400 hover:text-white text-xs flex items-center bg-brand-500/10 hover:bg-brand-700 px-2 py-1 rounded" title="Editar">
                                         <i class="fa-solid fa-pencil"></i>
                                     </button>
-                                    <button onclick="app.deleteItem('${type}', ${subItem.originalIndex})" class="record-delete text-rose-500 hover:text-white text-xs flex items-center bg-rose-500/10 hover:bg-rose-500 px-2 py-1 rounded" title="Borrar">
+                                    <button onclick="app.deleteItem('${type}', ${subItem.originalIndex})" class="record-delete text-rose-500 hover:text-white text-xs flex items-center bg-rose-500/10 hover:bg-rose-700 px-2 py-1 rounded" title="Borrar">
                                         <i class="fa-solid fa-trash-can"></i>
                                     </button>
                                 </div>
@@ -509,18 +564,7 @@ const app = {
                     }
                 });
 
-                // Add quick action within accordion
                 html += `
-                            <div class="p-4 mt-2 bg-gray-800/50 rounded-xl border border-dashed border-gray-700">
-                                <p class="text-xs text-brand-400 font-bold mb-2 uppercase tracking-wide">Agregar nuevo registro a ${key}</p>
-                                <div class="inline-entry flex flex-col md:flex-row gap-2">
-                                     <input onkeyup="if(event.key === 'Enter') app.saveInlineItem('${type}', '${escapedKey}', '${cleanId}')" type="number" id="inline-amount-${cleanId}" placeholder="${type === 'classes' ? 'Horas' : 'Monto ($)'}" step="${type === 'classes' ? '0.5' : '0.01'}" class="w-32 bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:ring-1 focus:ring-brand-500 outline-none font-bold">
-                                    <input onkeyup="if(event.key === 'Enter') app.saveInlineItem('${type}', '${escapedKey}', '${cleanId}')" type="text" id="inline-desc-${cleanId}" placeholder="Descripción..." class="flex-1 bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:ring-1 focus:ring-brand-500 outline-none">
-                                    <button onclick="app.saveInlineItem('${type}', '${escapedKey}', '${cleanId}')" class="bg-brand-600 hover:bg-brand-500 text-white px-4 py-2 rounded-lg text-sm transition shadow-lg shadow-brand-500/20">
-                                        <i class="fa-solid fa-paper-plane"></i>
-                                    </button>
-                                </div>
-                            </div>
                         </div>
                     </div>
                 </div>`;
@@ -564,7 +608,7 @@ const app = {
     let html = `
             <div class="membership-toolbar flex justify-between items-center gap-4">
                 <h2 class="text-2xl font-bold text-white">Membresías</h2>
-                <button onclick="app.openModal('memberships')" class="add-record-btn bg-brand-600 hover:bg-brand-500 text-white px-5 py-2.5 rounded-xl shadow-lg shadow-brand-500/20 flex items-center space-x-2 transition-all active:scale-95">
+                <button onclick="app.openModal('memberships')" class="add-record-btn bg-brand-600 hover:bg-brand-700 text-white px-5 py-2.5 rounded-xl flex items-center space-x-2 transition-all active:scale-95">
                     <i class="fa-solid fa-plus"></i>
                     <span>Nueva Membresía</span>
                 </button>
@@ -579,7 +623,9 @@ const app = {
                         <div class="w-12 h-12 rounded-full bg-amber-500/20 flex items-center justify-center text-amber-400 text-xl">
                             <i class="fa-solid fa-star"></i>
                         </div>
-                        <div class="px-2 py-1 rounded bg-green-500/20 text-green-400 text-xs font-bold border border-green-500/20">ACTIVA</div>
+                        ${item.active !== false
+                          ? `<div class="px-2 py-1 rounded bg-green-500/20 text-green-400 text-xs font-bold border border-green-500/20">ACTIVA</div>`
+                          : `<div class="px-2 py-1 rounded bg-gray-700 text-gray-400 text-xs font-bold border border-gray-700">INACTIVA</div>`}
                     </div>
                     <h3 class="text-xl font-bold text-white mb-1">${
                       item.name
@@ -596,11 +642,11 @@ const app = {
                     }</p>
                     
                     <div class="flex space-x-2 mt-4">
-                        <button onclick="app.editItem('memberships', ${index})" class="flex-1 py-2 rounded-lg bg-brand-500/10 hover:bg-brand-500 hover:text-white text-brand-400 transition text-sm font-medium border border-brand-500/20">
+                        <button onclick="app.editItem('memberships', ${index})" class="flex-1 py-2 rounded-lg bg-brand-500/10 hover:bg-brand-700 hover:text-white text-brand-400 transition text-sm font-medium border border-brand-500/20">
                             Editar
                         </button>
                         <button onclick="app.deleteItem('memberships', ${index})" class="flex-1 py-2 rounded-lg bg-gray-700 hover:bg-rose-500/20 hover:text-rose-400 text-gray-300 transition text-sm font-medium border border-gray-600 hover:border-rose-500/30">
-                            Cancelar
+                            Eliminar
                         </button>
                     </div>
                 </div>
@@ -623,10 +669,12 @@ const app = {
     const saveBtn = document.getElementById("modal-save-btn");
     saveBtn.textContent = isEditing ? "Actualizar" : "Guardar";
 
+    this.rememberFocus(modal);
     modal.classList.remove("hidden");
     // Small delay to allow display:block to apply before opacity transition
     requestAnimationFrame(() => {
       modal.querySelector("div").classList.remove("scale-95", "opacity-0");
+      modal.querySelector("#modal-body input, #modal-body textarea, #modal-body select")?.focus();
     });
 
     let formHtml = "";
@@ -645,8 +693,8 @@ const app = {
     } else if (type === "receivables" || type === "payables") {
       title.textContent =
         type === "receivables"
-          ? "Registrar Cobro (Deuda ajena)"
-          : "Registrar Deuda (Propia)";
+          ? "Registrar lo que me deben"
+          : "Registrar lo que debo";
       formHtml = `
                 <div>
                     <label class="block text-sm font-medium text-gray-400 mb-1">Nombre (Persona/Entidad)</label>
@@ -728,10 +776,47 @@ const app = {
 
   closeModal() {
     const modal = document.getElementById("modal-container");
+    // Un segundo toque en Guardar durante la animación de cierre duplicaría el registro.
+    document.getElementById("modal-save-btn").onclick = null;
     modal.querySelector("div").classList.add("scale-95", "opacity-0");
+    this.restoreFocus(modal);
     setTimeout(() => {
       modal.classList.add("hidden");
     }, 200);
+  },
+
+  // --- DIÁLOGOS: foco, Tab cíclico y Esc ---
+  rememberFocus(modal) {
+    if (modal.classList.contains("hidden")) modal._returnFocus = document.activeElement;
+  },
+
+  restoreFocus(modal) {
+    modal._returnFocus?.focus?.();
+    modal._returnFocus = null;
+  },
+
+  handleDialogKeys(event) {
+    const modal = ["confirm-modal", "modal-container"]
+      .map((id) => document.getElementById(id))
+      .find((el) => el && !el.classList.contains("hidden"));
+    if (!modal) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (modal.id === "confirm-modal") this.closeConfirmModal();
+      else this.closeModal();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const items = [...modal.querySelectorAll("button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled])")]
+      .filter((el) => el.offsetParent !== null);
+    if (!items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement;
+    if (!modal.contains(active) || (event.shiftKey && active === first) || (!event.shiftKey && active === last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
   },
 
   saveReceivableContact() {
@@ -760,21 +845,24 @@ const app = {
       newItem.amount = document.getElementById("input-amount").value;
       newItem.desc = document.getElementById("input-desc").value;
       if (!newItem.name || !newItem.amount)
-        return this.showToast("Nombre y monto requeridos");
+        return this.showToast("Nombre y monto requeridos", "error");
     } else if (type === "classes") {
       newItem.student = document.getElementById("input-student").value;
       newItem.hours = document.getElementById("input-hours").value;
       newItem.desc = document.getElementById("input-desc").value;
       if (!newItem.student || !newItem.hours)
-        return this.showToast("Estudiante y horas requeridos");
+        return this.showToast("Estudiante y horas requeridos", "error");
     } else if (type === "memberships") {
       newItem.name = document.getElementById("input-name").value;
       newItem.cost = document.getElementById("input-cost").value;
       newItem.desc = document.getElementById("input-desc").value;
       newItem.nextPayment = document.getElementById("input-date").value; // Capture date
-      newItem.active = true;
+      // Editar no reactiva una membresía inactiva (no hay control para cambiarlo).
+      newItem.active = this.editingIndex != null
+        ? this.data.memberships[this.editingIndex].active !== false
+        : true;
       if (!newItem.name || !newItem.cost)
-        return this.showToast("Nombre y costo requeridos");
+        return this.showToast("Nombre y costo requeridos", "error");
     }
 
     if (this.editingIndex != null) {
@@ -822,73 +910,43 @@ const app = {
       }, 50);
   },
 
-  deleteItem(type, index) {
-      // Show custom modal
+  // Confirmación de borrado. El botón se desarma al primer toque: dos toques borrarían dos registros.
+  openConfirmModal(title, message, onConfirm) {
       const modal = document.getElementById('confirm-modal');
       const content = document.getElementById('confirm-modal-content');
       const confirmBtn = document.getElementById('confirm-delete-btn');
-      
+
+      document.getElementById('confirm-title').textContent = title;
+      document.getElementById('confirm-message').textContent = message;
+      this.setConfirmButtonVariant('danger', 'Eliminar');
+      confirmBtn.onclick = () => {
+          confirmBtn.onclick = null;
+          onConfirm();
+      };
+
+      this.rememberFocus(modal);
       modal.classList.remove('hidden');
       requestAnimationFrame(() => {
           content.classList.remove('scale-95', 'opacity-0');
           content.classList.add('scale-100', 'opacity-100');
+          document.getElementById('confirm-cancel-btn')?.focus();
       });
+  },
 
-      // Bind click event (removing previous listeners to avoid duplicates if any)
-      this.setConfirmButtonVariant('danger', 'Eliminar');
-      confirmBtn.onclick = () => {
-          this.executeDelete(type, index);
-      };
-      
-      // Default text restoration in case it was changed
-      modal.querySelector('h3').textContent = '¿Estás seguro?';
-      modal.querySelector('p').textContent = 'Esta acción eliminará el registro permanentemente.';
+  deleteItem(type, index) {
+      this.openConfirmModal('¿Estás seguro?', 'Esta acción eliminará el registro permanentemente.', () => this.executeDelete(type, index));
   },
 
   confirmDeleteGroup(type, name) {
-      const modal = document.getElementById('confirm-modal');
-      const content = document.getElementById('confirm-modal-content');
-      const confirmBtn = document.getElementById('confirm-delete-btn');
-      
-      // Update Text
       if (type === 'receivables') {
-          modal.querySelector('h3').textContent = `¿Borrar deuda de ${name}?`;
-          modal.querySelector('p').textContent = `Se eliminarán solo los movimientos de deuda. El cliente y su contacto se conservarán.`;
+          this.openConfirmModal(`¿Borrar deuda de ${name}?`, 'Se eliminarán solo los movimientos de deuda. El cliente y su contacto se conservarán.', () => this.executeDeleteGroup(type, name));
       } else {
-          modal.querySelector('h3').textContent = `¿Limpiar historial de ${name}?`;
-          modal.querySelector('p').textContent = `Se borrarán TODOS los registros de ${name}. No podrás deshacer esto.`;
+          this.openConfirmModal(`¿Limpiar historial de ${name}?`, `Se borrarán TODOS los registros de ${name}. No podrás deshacer esto.`, () => this.executeDeleteGroup(type, name));
       }
-
-      modal.classList.remove('hidden');
-      requestAnimationFrame(() => {
-          content.classList.remove('scale-95', 'opacity-0');
-          content.classList.add('scale-100', 'opacity-100');
-      });
-
-      this.setConfirmButtonVariant('danger', 'Eliminar');
-      confirmBtn.onclick = () => {
-          this.executeDeleteGroup(type, name);
-      };
   },
 
   confirmDeleteReceivableContact(name) {
-      const modal = document.getElementById('confirm-modal');
-      const content = document.getElementById('confirm-modal-content');
-      const confirmBtn = document.getElementById('confirm-delete-btn');
-
-      modal.querySelector('h3').textContent = `¿Borrar cliente ${name}?`;
-      modal.querySelector('p').textContent = `Se borrará la persona y su contacto guardado. Esta acción no se puede deshacer.`;
-
-      modal.classList.remove('hidden');
-      requestAnimationFrame(() => {
-          content.classList.remove('scale-95', 'opacity-0');
-          content.classList.add('scale-100', 'opacity-100');
-      });
-
-      this.setConfirmButtonVariant('danger', 'Eliminar');
-      confirmBtn.onclick = () => {
-          this.executeDeleteReceivableContact(name);
-      };
+      this.openConfirmModal(`¿Borrar cliente ${name}?`, 'Se borrará la persona y su contacto guardado. Esta acción no se puede deshacer.', () => this.executeDeleteReceivableContact(name));
   },
 
   executeDeleteGroup(type, name) {
@@ -930,11 +988,11 @@ const app = {
 
       const baseClass = 'px-5 py-2.5 rounded-xl text-white font-medium transition disabled:opacity-70 disabled:cursor-not-allowed';
       if (variant === 'success') {
-          confirmBtn.className = `${baseClass} bg-emerald-600 hover:bg-emerald-500 shadow-lg shadow-emerald-500/20`;
+          confirmBtn.className = `${baseClass} bg-emerald-700 hover:bg-emerald-800`;
           return;
       }
 
-      confirmBtn.className = `${baseClass} bg-rose-600 hover:bg-rose-500 shadow-lg shadow-rose-500/20`;
+      confirmBtn.className = `${baseClass} bg-rose-600 hover:bg-rose-700`;
   },
 
   resetConfirmModalState() {
@@ -944,8 +1002,8 @@ const app = {
           return;
       }
 
-      modal.querySelector('h3').textContent = '¿Estás seguro?';
-      modal.querySelector('p').textContent = 'Esta acción eliminará el registro permanentemente.';
+      document.getElementById('confirm-title').textContent = '¿Estás seguro?';
+      document.getElementById('confirm-message').textContent = 'Esta acción eliminará el registro permanentemente.';
       this.setConfirmButtonVariant('danger', 'Eliminar');
       confirmBtn.onclick = null;
   },
@@ -954,8 +1012,10 @@ const app = {
       const modal = document.getElementById('confirm-modal');
       const content = document.getElementById('confirm-modal-content');
       
+      document.getElementById('confirm-delete-btn').onclick = null;
       content.classList.remove('scale-100', 'opacity-100');
       content.classList.add('scale-95', 'opacity-0');
+      this.restoreFocus(modal);
       
       setTimeout(() => {
           modal.classList.add('hidden');
@@ -1062,14 +1122,22 @@ const app = {
       // See renderGenericList below for the modification.
   },
 
-  showToast(msg) {
+  showToast(msg, type = "success") {
     const toast = document.getElementById("toast");
     const toastMsg = document.getElementById("toast-message");
+    const icon = document.getElementById("toast-icon");
     toastMsg.textContent = msg;
+    if (icon) {
+      icon.className = type === "error"
+        ? "fa-solid fa-circle-exclamation text-rose-400 text-xl"
+        : "fa-solid fa-circle-check text-emerald-400 text-xl";
+    }
 
     toast.classList.remove("translate-y-20", "opacity-0");
 
-    setTimeout(() => {
+    // Un aviso nuevo reinicia el tiempo: si no, el anterior lo escondería antes de leerlo.
+    clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => {
       toast.classList.add("translate-y-20", "opacity-0");
     }, 3000);
   },
@@ -1088,16 +1156,18 @@ const app = {
   },
 
   loadTheme() {
-    const savedThemeIndex = localStorage.getItem('themeIndex');
-    if (savedThemeIndex !== null) {
-      this.currentThemeIndex = parseInt(savedThemeIndex);
-    }
+    const savedThemeIndex = parseInt(localStorage.getItem('themeIndex'), 10);
+    // Un índice guardado que ya no existe (temas quitados) vuelve a Green Cascade en lugar de romper applyTheme.
+    this.currentThemeIndex = this.themes[savedThemeIndex] ? savedThemeIndex : 0;
     this.applyTheme();
   },
 
   applyTheme() {
     const theme = this.themes[this.currentThemeIndex];
     document.documentElement.setAttribute('data-theme', theme.id);
+    // La barra del navegador/sistema sigue el fondo del tema elegido.
+    const themeColor = getComputedStyle(document.documentElement).getPropertyValue('--theme-bg-900').trim();
+    if (themeColor) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', themeColor);
     const themeNameEl = document.getElementById('current-theme-name');
     if (themeNameEl) {
       themeNameEl.textContent = theme.name;

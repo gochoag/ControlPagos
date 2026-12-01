@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#012E40" />
+    <meta name="theme-color" content="#071b25" />
     <meta name="csrf-token" content="{{ csrf_token() }}" />
     <meta name="auth-method" content="{{ auth_method }}" />
     <meta name="auth-fresh" content="{{ 'true' if fresh_authentication else 'false' }}" />
@@ -14,14 +14,14 @@
     <link rel="stylesheet" href="/static/css/style.css" />
   </head>
   <body
-    class="bg-gray-900 text-gray-100 font-sans antialiased min-h-screen selection:bg-brand-500 selection:text-white"
+    class="bg-gray-900 text-gray-100 font-sans antialiased min-h-screen selection:bg-brand-600 selection:text-white"
   >
-    <section id="app-lock-screen" class="hidden fixed inset-0 z-[200] items-center justify-center bg-slate-950/95 p-6 text-center backdrop-blur-md">
-      <div class="w-full max-w-sm rounded-2xl border border-slate-700 bg-slate-900 p-7 shadow-2xl">
-        <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-teal-500/15 text-2xl text-teal-300"><i class="fa-solid fa-fingerprint"></i></div>
+    <section id="app-lock-screen" class="hidden fixed inset-0 z-[200] items-center justify-center bg-gray-900/95 p-6 text-center backdrop-blur-md">
+      <div class="w-full max-w-sm rounded-2xl border border-gray-700 bg-gray-800 p-7 shadow-2xl">
+        <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-brand-500/15 text-2xl text-brand-400"><i class="fa-solid fa-fingerprint" aria-hidden="true"></i></div>
         <h1 class="mt-5 text-xl font-bold text-white">ControlPagos bloqueado</h1>
-        <p class="mt-2 text-sm text-slate-400">La aplicación estuvo inactiva. Desbloquéala con tu huella o el PIN del teléfono.</p>
-        <button id="app-unlock-btn" type="button" class="mt-6 w-full rounded-xl bg-teal-600 px-4 py-3 font-semibold text-white hover:bg-teal-500">Desbloquear</button>
+        <p class="mt-2 text-sm text-gray-400">La aplicación estuvo inactiva. Desbloquéala con tu huella o el PIN del teléfono.</p>
+        <button id="app-unlock-btn" type="button" class="mt-6 w-full rounded-xl bg-brand-600 px-4 py-3 font-semibold text-white hover:bg-brand-700">Desbloquear</button>
         <p id="app-unlock-error" class="hidden mt-3 text-sm text-rose-300"></p>
       </div>
     </section>
@@ -35,10 +35,8 @@
         class="w-64 bg-gray-800/50 backdrop-blur-xl border-r border-gray-700/50 hidden md:flex flex-col transition-all duration-300"
       >
         <div class="p-6 flex items-center justify-between shrink-0">
-          <h1
-            class="text-2xl font-bold bg-gradient-to-r from-blue-400 to-emerald-400 bg-clip-text text-transparent"
-          >
-            <i class="fa-solid fa-wallet mr-2 text-blue-400"></i>ControlPagos
+          <h1 class="text-2xl font-bold text-white">
+            <i class="fa-solid fa-wallet mr-2 text-brand-400" aria-hidden="true"></i>ControlPagos
           </h1>
         </div>
 
@@ -124,14 +122,12 @@
             <button data-mobile-auth class="hidden w-full text-left px-4 py-2 rounded-xl transition-all duration-200 hover:bg-white/5 text-gray-400 hover:text-brand-500 text-sm"></button>
         </div>
 
-        <div class="p-4 border-t border-gray-700/50">
-          <div
-            class="bg-gradient-to-br from-indigo-600/20 to-purple-600/20 rounded-xl p-4 border border-indigo-500/20"
-          >
-            <p class="text-xs text-indigo-300 mb-1">Balance Total</p>
-            <h3 id="sidebar-balance" class="text-xl font-bold text-white">
+        <div id="sidebar-balance-card" class="p-4 border-t border-gray-700/50">
+          <div class="rounded-xl border border-gray-700 bg-gray-900 p-4">
+            <p class="text-xs text-gray-400 mb-1">Balance neto</p>
+            <p id="sidebar-balance" class="text-xl font-bold tabular-nums text-white">
               $ 0.00
-            </h3>
+            </p>
           </div>
         </div>
 
@@ -141,7 +137,7 @@
       <!-- Main Content -->
       <main
         id="app-scroll-container"
-        class="flex-1 overflow-y-auto relative bg-gradient-to-br from-gray-900 via-gray-900 to-gray-800"
+        class="flex-1 overflow-y-auto relative bg-gray-900"
       >
         <!-- Desktop + Mobile Header -->
         <div
@@ -183,18 +179,12 @@
               id="theme-dropdown"
               class="hidden absolute right-0 mt-2 w-48 bg-gray-800 border border-gray-700 rounded-xl shadow-2xl overflow-hidden z-30"
             >
-              <button onclick="app.setTheme(0); toggleThemeDropdown()" id="theme-opt-0" class="theme-option w-full flex items-center space-x-3 px-4 py-3 text-sm text-gray-300 hover:bg-white/5 hover:text-white transition">
-                <span class="w-3 h-3 rounded-full bg-teal-400 shrink-0"></span>
-                <span>Green Cascade</span>
+              {% for theme_id, theme_name in [("green-cascade", "Green Cascade"), ("musgo", "Musgo"), ("arena", "Arena"), ("niebla", "Niebla")] %}
+              <button onclick="app.setTheme({{ loop.index0 }}); toggleThemeDropdown()" id="theme-opt-{{ loop.index0 }}" class="theme-option w-full flex items-center space-x-3 px-4 py-3 text-sm text-gray-300 hover:bg-white/5 hover:text-white transition">
+                <span class="theme-swatch" data-theme="{{ theme_id }}" aria-hidden="true"></span>
+                <span>{{ theme_name }}</span>
               </button>
-              <button onclick="app.setTheme(1); toggleThemeDropdown()" id="theme-opt-1" class="theme-option w-full flex items-center space-x-3 px-4 py-3 text-sm text-gray-300 hover:bg-white/5 hover:text-white transition">
-                <span class="w-3 h-3 rounded-full bg-violet-500 shrink-0"></span>
-                <span>Deep Purple</span>
-              </button>
-              <button onclick="app.setTheme(2); toggleThemeDropdown()" id="theme-opt-2" class="theme-option w-full flex items-center space-x-3 px-4 py-3 text-sm text-gray-300 hover:bg-white/5 hover:text-white transition">
-                <span class="w-3 h-3 rounded-full bg-indigo-500 shrink-0"></span>
-                <span>Midnight Blue</span>
-              </button>
+              {% endfor %}
             </div>
           </div>
         </div>
@@ -206,6 +196,12 @@
           id="mobile-menu"
           class="hidden md:hidden bg-gray-800 border-b border-gray-700 absolute w-full z-10"
         >
+          <button
+            onclick="app.navigate('classes'); toggleMobileMenu()"
+            class="block w-full text-left px-4 py-3 text-gray-300 hover:bg-white/5"
+          >
+            <i class="fa-solid fa-clock w-7 text-brand-400"></i>Horas Clases
+          </button>
           <button
             onclick="app.navigate('memberships'); toggleMobileMenu()"
             class="block w-full text-left px-4 py-3 text-gray-300 hover:bg-white/5"
@@ -232,40 +228,64 @@
         </div>
 
         <div class="p-6 md:p-10 max-w-7xl mx-auto space-y-8" id="main-view">
-          <!-- Content injected by JS -->
+          <!-- navigate() reemplaza este aviso de carga al recibir los datos -->
+          <p role="status" class="py-24 text-center text-gray-400">
+            <i class="fa-solid fa-spinner fa-spin mr-2" aria-hidden="true"></i>Cargando tus datos…
+          </p>
         </div>
 
         <nav class="mobile-bottom-nav" aria-label="Navegación principal">
           <button id="mobile-nav-dashboard" class="mobile-nav-item" onclick="app.navigate('dashboard')"><i class="fa-solid fa-chart-pie"></i><span>Resumen</span></button>
           <button id="mobile-nav-receivables" class="mobile-nav-item" onclick="app.navigate('receivables')"><i class="fa-solid fa-hand-holding-dollar"></i><span>Cobrar</span></button>
+          <button id="quick-add-btn" class="mobile-nav-add" onclick="toggleQuickAdd()" aria-label="Registrar" aria-expanded="false" aria-controls="quick-add-menu"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
           <button id="mobile-nav-payables" class="mobile-nav-item" onclick="app.navigate('payables')"><i class="fa-solid fa-money-bill-transfer"></i><span>Pagar</span></button>
-          <button id="mobile-nav-classes" class="mobile-nav-item" onclick="app.navigate('classes')"><i class="fa-solid fa-clock"></i><span>Clases</span></button>
           <button id="mobile-more-btn" class="mobile-nav-item" onclick="toggleMoreMenu()"><i class="fa-solid fa-ellipsis"></i><span>Más</span></button>
         </nav>
+
+        <!-- Registro rápido desde la barra inferior (solo celular) -->
+        <div id="quick-add-menu" class="hidden md:hidden bg-gray-800" role="menu" aria-label="Registrar">
+          <button role="menuitem" onclick="quickAdd('receivables')" class="quick-add-option">
+            <i class="fa-solid fa-hand-holding-dollar text-emerald-400" aria-hidden="true"></i>
+            <span><strong>Me deben</strong><small>Alguien te debe dinero</small></span>
+          </button>
+          <button role="menuitem" onclick="quickAdd('payables')" class="quick-add-option">
+            <i class="fa-solid fa-money-bill-transfer text-rose-400" aria-hidden="true"></i>
+            <span><strong>Debo</strong><small>Le debes dinero a alguien</small></span>
+          </button>
+          <button role="menuitem" onclick="quickAdd('classes')" class="quick-add-option">
+            <i class="fa-solid fa-clock text-brand-400" aria-hidden="true"></i>
+            <span><strong>Clase</strong><small>Horas dadas a un alumno</small></span>
+          </button>
+        </div>
       </main>
     </div>
 
     <!-- Modals -->
     <div
       id="modal-container"
-      class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4 transition-opacity duration-300"
+      class="fixed inset-0 bg-black/60 backdrop-blur-sm z-[70] hidden flex items-center justify-center p-4 transition-opacity duration-300"
     >
       <div
         class="bg-gray-800 border border-gray-700 rounded-2xl shadow-2xl w-full max-w-lg transform transition-all scale-100 overflow-hidden"
         id="modal-content"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-title"
       >
         <!-- Modal Header -->
         <div
           class="flex justify-between items-center p-5 border-b border-gray-700/50 bg-gray-800/50"
         >
-          <h3 id="modal-title" class="text-xl font-semibold text-white">
+          <h2 id="modal-title" class="text-xl font-semibold text-white">
             Nuevo Registro
-          </h3>
+          </h2>
           <button
+            type="button"
             onclick="app.closeModal()"
-            class="text-gray-400 hover:text-white transition-colors"
+            aria-label="Cerrar"
+            class="-m-2 p-2 rounded-lg text-gray-400 hover:text-white transition-colors"
           >
-            <i class="fa-solid fa-xmark text-xl"></i>
+            <i class="fa-solid fa-xmark text-xl" aria-hidden="true"></i>
           </button>
         </div>
         <!-- Modal Body -->
@@ -277,14 +297,16 @@
           class="p-5 border-t border-gray-700/50 bg-gray-800/50 flex justify-end space-x-3"
         >
           <button
+            type="button"
             onclick="app.closeModal()"
             class="px-4 py-2 rounded-lg text-gray-300 hover:bg-white/5 transition-colors"
           >
             Cancelar
           </button>
           <button
+            type="button"
             id="modal-save-btn"
-            class="px-6 py-2 rounded-lg bg-brand-600 hover:bg-brand-500 text-white font-medium shadow-lg shadow-brand-500/20 transition-all transform active:scale-95"
+            class="px-6 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white font-medium transition-all transform active:scale-95"
           >
             Guardar
           </button>
@@ -295,11 +317,15 @@
     <!-- Confirmation Modal -->
     <div
       id="confirm-modal"
-      class="fixed inset-0 bg-black/60 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4 transition-all duration-300"
+      class="fixed inset-0 bg-black/60 backdrop-blur-sm z-[80] hidden flex items-center justify-center p-4 transition-all duration-300"
     >
       <div
         class="bg-gray-800 border border-gray-700 rounded-2xl shadow-2xl w-full max-w-sm transform scale-95 opacity-0 transition-all duration-300"
         id="confirm-modal-content"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="confirm-title"
+        aria-describedby="confirm-message"
       >
         <div class="p-6 text-center">
           <div
@@ -307,22 +333,26 @@
           >
             <i
               class="fa-solid fa-triangle-exclamation text-3xl text-rose-500"
+              aria-hidden="true"
             ></i>
           </div>
-          <h3 class="text-xl font-bold text-white mb-2">¿Estás seguro?</h3>
-          <p class="text-gray-400 text-sm mb-6">
+          <h2 id="confirm-title" class="text-xl font-bold text-white mb-2">¿Estás seguro?</h2>
+          <p id="confirm-message" class="text-gray-400 text-sm mb-6">
             Esta acción eliminará el registro permanentemente.
           </p>
           <div class="flex space-x-3 justify-center">
             <button
+              type="button"
+              id="confirm-cancel-btn"
               onclick="app.closeConfirmModal()"
               class="px-5 py-2.5 rounded-xl bg-gray-700 hover:bg-gray-600 text-white font-medium transition"
             >
               Cancelar
             </button>
             <button
+              type="button"
               id="confirm-delete-btn"
-              class="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-medium shadow-lg shadow-rose-500/20 transition"
+              class="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-medium transition"
             >
               Eliminar
             </button>
@@ -334,12 +364,15 @@
     <!-- Toast Notification -->
     <div
       id="toast"
-      class="fixed bottom-6 right-6 transform transition-all duration-300 translate-y-20 opacity-0 z-50"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      class="fixed bottom-6 right-6 transform transition-all duration-300 translate-y-20 opacity-0 z-[90]"
     >
       <div
         class="bg-gray-800 border border-gray-700 text-white px-6 py-4 rounded-xl shadow-2xl flex items-center space-x-3"
       >
-        <i class="fa-solid fa-circle-check text-emerald-400 text-xl"></i>
+        <i id="toast-icon" class="fa-solid fa-circle-check text-emerald-400 text-xl" aria-hidden="true"></i>
         <span id="toast-message">Operación exitosa</span>
       </div>
     </div>

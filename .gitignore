@@ -23,3 +23,18 @@ mobile/android/local.properties
 *.crt
 .commandcode
 docs
+
+# Respaldos SQL (CLAUDE.md: nunca subir respaldos)
+*.sql
+
+# Variantes de .env (las plantillas .env.example sí se suben)
+.env.*
+!.env.example
+
+# Android App Bundle
+*.aab
+
+# Herramientas locales de agentes / diseño (impeccable)
+.impeccable/
+PRODUCT.md
+.claude/settings.local.json

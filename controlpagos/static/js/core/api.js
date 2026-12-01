@@ -32,7 +32,13 @@
       headers.set("X-CSRF-Token", this.getCsrfToken());
     }
 
-    const response = await fetch(url, { ...options, headers });
+    let response;
+    try {
+      response = await fetch(url, { ...options, headers });
+    } catch {
+      // fetch solo falla así sin red; su mensaje ("Failed to fetch") no sirve al usuario.
+      throw new Error("No hay conexión con el servidor");
+    }
     if (response.status === 401) {
       window.location.assign("/login");
       throw new Error("La sesión terminó");
@@ -50,19 +56,33 @@
     try {
       this.data = this.receivableData.sanitizeDataForSave(await this.apiRequest("/api/data"));
       this._serverData = clone(this.data);
+      this._loadError = null;
       localStorage.removeItem("controlPagosData_v1");
       this.syncReceivableContacts();
       this.updateSidebarBalance();
       return true;
     } catch (error) {
       console.error("No se pudieron cargar los datos", error);
-      this.data = {
-        receivables: [], receivableContacts: [], payables: [],
-        classes: [], memberships: [], savings: [],
-      };
-      this.showToast(error.message || "Se requiere conexión", "error");
+      this._loadError = error.message || "No hay conexión con el servidor";
+      // Sin una carga buena previa no hay datos: navigate() muestra el error en vez de $0.00.
+      if (!this._serverData) {
+        this.data = {
+          receivables: [], receivableContacts: [], payables: [],
+          classes: [], memberships: [], savings: [],
+        };
+      }
+      this.showToast(this._loadError, "error");
       return false;
     }
+  };
+
+  app.retryLoad = async function (button) {
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Cargando…";
+    }
+    await this.loadData();
+    this.navigate(this.currentView);
   };
 
   app.refreshVisibleData = async function ({ force = false } = {}) {

@@ -2,35 +2,92 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
+/* Green Cascade. También como [data-theme] para que su muestra en el selector no herede el tema activo. */
+:root,
+[data-theme="green-cascade"] {
   --theme-bg-900: #071b25;
   --theme-bg-800: #0d2834;
   --theme-bg-700: #173b47;
   --theme-muted: #76909a;
   --theme-text-muted: #a7bbc2;
   --theme-text: #eef7f5;
+  --theme-strong: #ffffff;
   --theme-accent: #22b8a7;
-  --theme-accent-hover: #159485;
+  --theme-action: #0f766e;
+  --theme-action-hover: #115e59;
   --theme-accent-soft: #6ee7d8;
+  --theme-positive: #34d399;
+  --theme-negative: #fb7185;
+  --theme-danger: #a23c4e;
+  --theme-danger-hover: #8c3343;
   color-scheme: dark;
 }
 
-[data-theme="deep-purple"] {
-  --theme-bg-900: #171225;
-  --theme-bg-800: #251d37;
-  --theme-bg-700: #3a2b51;
-  --theme-accent: #9d7bea;
-  --theme-accent-hover: #7f5aca;
-  --theme-accent-soft: #c4b2f4;
+/* Temas apagados: fondos gris oscuro (nunca negro), texto hueso en vez de blanco y acentos de baja saturación.
+   Todos los pares texto/fondo medidos ≥ 4.5:1. */
+[data-theme="musgo"] {
+  --theme-bg-900: #1a1d18;
+  --theme-bg-800: #22261f;
+  --theme-bg-700: #30352b;
+  --theme-muted: #8a9283;
+  --theme-text-muted: #a8b09d;
+  --theme-text: #dadfd2;
+  --theme-strong: #ecefe6;
+  --theme-accent: #9fb389;
+  --theme-action: #56693f;
+  --theme-action-hover: #4a5b36;
+  --theme-accent-soft: #bfcfa9;
+  --theme-positive: #9cc79a;
+  --theme-negative: #d89e8e;
+  --theme-danger: #8c4a3f;
+  --theme-danger-hover: #7a4036;
 }
 
-[data-theme="midnight-blue"] {
-  --theme-bg-900: #0b1730;
-  --theme-bg-800: #122341;
-  --theme-bg-700: #1c365f;
-  --theme-accent: #5e8df4;
-  --theme-accent-hover: #4774d5;
-  --theme-accent-soft: #a9c3ff;
+[data-theme="arena"] {
+  --theme-bg-900: #1e1b17;
+  --theme-bg-800: #27231e;
+  --theme-bg-700: #36302a;
+  --theme-muted: #968b7c;
+  --theme-text-muted: #b3a999;
+  --theme-text: #e2dbcf;
+  --theme-strong: #f0eadf;
+  --theme-accent: #c8ad82;
+  --theme-action: #76603f;
+  --theme-action-hover: #655235;
+  --theme-accent-soft: #dcc6a0;
+  --theme-positive: #a0c49b;
+  --theme-negative: #dc9c8c;
+  --theme-danger: #8e4a3e;
+  --theme-danger-hover: #7b3f35;
+}
+
+/* El más claro de los oscuros: para quien encuentra pesados los fondos muy profundos. */
+[data-theme="niebla"] {
+  --theme-bg-900: #2a2d31;
+  --theme-bg-800: #33373c;
+  --theme-bg-700: #42474d;
+  --theme-muted: #a0a6ad;
+  --theme-text-muted: #b8bdc3;
+  --theme-text: #e0e3e6;
+  --theme-strong: #eef0f2;
+  --theme-accent: #aaa2c0;
+  --theme-action: #5f5879;
+  --theme-action-hover: #524b6a;
+  --theme-accent-soft: #cdc7df;
+  --theme-positive: #a3d2b1;
+  --theme-negative: #e8a8a8;
+  --theme-danger: #8a4a52;
+  --theme-danger-hover: #783f47;
+}
+
+/* Muestra del selector de temas: lleva su propio data-theme, así que pinta el acento de ese tema. */
+.theme-swatch {
+  width: 0.875rem;
+  height: 0.875rem;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--theme-accent);
+  box-shadow: 0 0 0 3px var(--theme-bg-800);
 }
 
 html,
@@ -93,19 +150,12 @@ select:focus-visible {
   outline-offset: 2px;
 }
 
+::selection { background: color-mix(in srgb, var(--theme-accent) 35%, transparent); color: var(--theme-text); }
+
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #35505a; border-radius: 999px; }
-
-.dashboard-card { transition: transform 180ms ease, box-shadow 180ms ease; }
-.dashboard-card:hover { transform: translateY(-2px); box-shadow: 0 16px 35px -22px #000; }
-
-.glass {
-  background: rgba(13, 40, 52, 0.78);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-}
+::-webkit-scrollbar-thumb { background: var(--theme-bg-700); border-radius: 999px; }
+html { scrollbar-color: var(--theme-bg-700) transparent; }
 
 input:-webkit-autofill,
 input:-webkit-autofill:hover,
@@ -131,29 +181,6 @@ input:-webkit-autofill:active {
     max-width: 100%;
   }
 
-  #main-view > .grid:first-child {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.75rem;
-  }
-
-  .dashboard-card {
-    min-height: 9.25rem;
-    padding: 1rem;
-    /* backdrop-filter es costoso en WebView Android, especialmente en el resumen. */
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
-    box-shadow: none;
-    contain: content;
-  }
-
-  .dashboard-card h2 { font-size: 1.35rem; line-height: 1.7rem; }
-  .dashboard-card .summary-icon { width: 2.25rem; height: 2.25rem; }
-  .dashboard-card:hover { transform: none; box-shadow: none; }
-  .dashboard-detail-panel {
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
-    contain: content;
-  }
 
   .list-toolbar,
   .membership-toolbar {
@@ -174,6 +201,9 @@ input:-webkit-autofill:active {
   }
 
   .group-identity { width: 100%; }
+  /* Un nombre largo en dos líneas chocaba con editar/copiar: una línea con "…", como en el Resumen. */
+  .group-identity > div:last-child { min-width: 0; }
+  .group-identity h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .group-summary { width: 100%; justify-content: flex-start; }
   .group-tools { display: contents; }
   .group-tools > span { width: 2.4rem; height: 2.4rem; margin: 0; }
@@ -188,9 +218,9 @@ input:-webkit-autofill:active {
   .group-copy { top: 4rem; right: 3.4rem; }
   .group-delete {
     top: 0.75rem;
-    border: 1px solid rgba(251, 113, 133, 0.28);
-    background: rgba(244, 63, 94, 0.1);
-    color: #fda4af;
+    border: 1px solid color-mix(in srgb, var(--theme-negative) 28%, transparent);
+    background: color-mix(in srgb, var(--theme-negative) 10%, transparent);
+    color: var(--theme-negative);
   }
   .group-summary > .fa-chevron-down {
     position: absolute;
@@ -198,19 +228,20 @@ input:-webkit-autofill:active {
     right: 1.35rem;
     margin: 0;
   }
-  .group-header:hover .group-delete { background: rgba(244, 63, 94, 0.14); }
-  .record-actions { opacity: 1 !important; }
-  .record-row { padding-right: 2.75rem; }
-  .record-actions .record-delete,
-  .record-row > div:last-child > .record-delete {
-    position: absolute;
-    top: 0.55rem;
-    right: 0.55rem;
-    min-width: 2.15rem;
-    min-height: 2.15rem;
-    align-items: center;
+  .group-header:hover .group-delete { background: color-mix(in srgb, var(--theme-negative) 14%, transparent); }
+  /* Sin hover en el celular: editar y borrar siempre visibles, juntos bajo el monto y del mismo tamaño táctil. */
+  .record-actions {
+    opacity: 1 !important;
+    flex-direction: row;
+    gap: 0.5rem;
+  }
+  .record-actions > * { margin: 0 !important; }
+  .record-actions button {
+    width: 2.5rem;
+    height: 2.5rem;
     justify-content: center;
     border-radius: 999px;
+    font-size: 0.875rem;
   }
 
   .inline-entry { grid-template-columns: 7rem minmax(0, 1fr); display: grid; }
@@ -230,7 +261,8 @@ input:-webkit-autofill:active {
   #toast { left: 1rem; right: 1rem; bottom: calc(5.75rem + env(safe-area-inset-bottom)); }
   #toast > div { justify-content: center; padding: 0.85rem 1rem; }
 
-  #mobile-menu {
+  #mobile-menu,
+  #quick-add-menu {
     position: fixed;
     z-index: 45;
     left: 0.75rem;
@@ -245,14 +277,15 @@ input:-webkit-autofill:active {
 
   .mobile-bottom-nav {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    /* Dos accesos a cada lado: el "+" queda en el centro exacto. */
+    grid-template-columns: repeat(2, minmax(0, 1fr)) 3.75rem repeat(2, minmax(0, 1fr));
     position: fixed;
     z-index: 40;
     left: 0;
     right: 0;
     bottom: 0;
     padding: 0.5rem 0.35rem max(0.5rem, env(safe-area-inset-bottom));
-    background: rgba(8, 27, 37, 0.96);
+    background: color-mix(in srgb, var(--theme-bg-900) 96%, transparent);
     border-top: 1px solid rgba(255,255,255,.1);
     -webkit-backdrop-filter: blur(18px);
     backdrop-filter: blur(18px);
@@ -267,12 +300,41 @@ input:-webkit-autofill:active {
     gap: 0.2rem;
     border-radius: 0.8rem;
     color: var(--theme-text-muted);
-    font-size: 0.68rem;
+    font-size: 0.75rem;
     font-weight: 600;
   }
 
+  .mobile-nav-add {
+    align-self: center;
+    justify-self: center;
+    width: 3rem;
+    height: 3rem;
+    border-radius: 999px;
+    background: var(--theme-action);
+    color: #fff;
+    font-size: 1.25rem;
+  }
+  .mobile-nav-add:active { background: var(--theme-action-hover); }
+  .mobile-nav-add[aria-expanded="true"] i { transform: rotate(45deg); }
+  .mobile-nav-add i { transition: transform 200ms cubic-bezier(0.25, 1, 0.5, 1); }
+
+  .quick-add-option {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.9rem 1.1rem;
+    text-align: left;
+    color: var(--theme-text);
+  }
+  .quick-add-option + .quick-add-option { border-top: 1px solid var(--theme-bg-700); }
+  .quick-add-option:active { background: color-mix(in srgb, var(--theme-text) 5%, transparent); }
+  .quick-add-option i { width: 1.5rem; font-size: 1.15rem; text-align: center; }
+  .quick-add-option strong { display: block; font-weight: 600; }
+  .quick-add-option small { display: block; font-size: 0.8125rem; color: var(--theme-text-muted); }
+
   .mobile-nav-item i { font-size: 1.1rem; }
-  .mobile-nav-item.is-active { color: var(--theme-accent-soft); background: rgba(34,184,167,.12); }
+  .mobile-nav-item.is-active { color: var(--theme-accent-soft); background: color-mix(in srgb, var(--theme-accent) 12%, transparent); }
 }
 
 @media (prefers-reduced-motion: reduce) {
