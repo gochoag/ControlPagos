@@ -8,319 +8,268 @@
     <meta name="auth-method" content="{{ auth_method }}" />
     <meta name="auth-fresh" content="{{ 'true' if fresh_authentication else 'false' }}" />
     <title>ControlPagos</title>
-    <link rel="icon" type="image/svg+xml" href="/static/images/favicon.svg">
+    <script>
+      (function () {
+        var ids = ["green-cascade", "musgo", "arena", "niebla"];
+        var idx = parseInt(localStorage.getItem("themeIndex"), 10);
+        document.documentElement.setAttribute("data-theme", ids[idx] || ids[0]);
+      })();
+    </script>
+    <link rel="icon" type="image/svg+xml" href="/static/images/favicon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css" />
     <link rel="stylesheet" href="/static/css/style.css" />
   </head>
-  <body
-    class="bg-gray-900 text-gray-100 font-sans antialiased min-h-screen selection:bg-brand-600 selection:text-white"
-  >
-    <section id="app-lock-screen" class="hidden fixed inset-0 z-[200] items-center justify-center bg-gray-900/95 p-6 text-center backdrop-blur-md">
-      <div class="w-full max-w-sm rounded-2xl border border-gray-700 bg-gray-800 p-7 shadow-2xl">
-        <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-brand-500/15 text-2xl text-brand-400"><i class="fa-solid fa-fingerprint" aria-hidden="true"></i></div>
-        <h1 class="mt-5 text-xl font-bold text-white">ControlPagos bloqueado</h1>
-        <p class="mt-2 text-sm text-gray-400">La aplicación estuvo inactiva. Desbloquéala con tu huella o el PIN del teléfono.</p>
-        <button id="app-unlock-btn" type="button" class="mt-6 w-full rounded-xl bg-brand-600 px-4 py-3 font-semibold text-white hover:bg-brand-700">Desbloquear</button>
-        <p id="app-unlock-error" class="hidden mt-3 text-sm text-rose-300"></p>
+  <body class="bg-gray-900 text-gray-100 font-sans antialiased min-h-screen">
+    <!-- Bloqueo por inactividad (Android) -->
+    <section id="app-lock-screen" class="hidden fixed inset-0 z-[200] items-center justify-center bg-gray-900 p-6">
+      <div class="auth-plate">
+        <div class="auth-band">
+          <h1 class="auth-band-title"><i class="fa-solid fa-fingerprint amt-accent" aria-hidden="true"></i>Bloqueo por inactividad</h1>
+        </div>
+        <div class="auth-body text-center">
+          <p class="confirm-desc" style="margin-top:0">La aplicación estuvo inactiva. Desbloquéala con tu huella o el PIN del teléfono.</p>
+          <button id="app-unlock-btn" type="button" class="btn-primary w-full">Desbloquear</button>
+          <p id="app-unlock-error" class="hidden mt-3 text-sm text-rose-300"></p>
+        </div>
       </div>
     </section>
-    <div id="offline-banner" class="hidden fixed top-0 inset-x-0 z-[100] bg-amber-500 px-4 py-2 text-center text-sm font-semibold text-slate-950">
+
+    <div id="offline-banner" class="hidden fixed top-0 inset-x-0 z-[100] offline-banner" role="status">
       Sin conexión. La consulta y edición de datos están desactivadas.
     </div>
-    <div class="flex h-screen overflow-hidden">
-      <!-- Sidebar -->
-      <aside
-        id="sidebar"
-        class="w-64 bg-gray-800/50 backdrop-blur-xl border-r border-gray-700/50 hidden md:flex flex-col transition-all duration-300"
-      >
-        <div class="p-6 flex items-center justify-between shrink-0">
-          <h1 class="text-2xl font-bold text-white">
-            <i class="fa-solid fa-wallet mr-2 text-brand-400" aria-hidden="true"></i>ControlPagos
-          </h1>
+
+    <div id="app-shell" class="app-shell">
+      <!-- Sidebar escritorio -->
+      <aside id="sidebar" class="app-sidebar hidden md:flex" aria-label="Navegación principal">
+        <div class="brand-bar">
+          <span class="brand-mark" aria-hidden="true"><i class="fa-solid fa-wallet"></i></span>
+          <span class="brand-name">ControlPagos</span>
         </div>
 
-        <!-- Scrollable section: nav + data management -->
-        <div class="flex-1 overflow-y-auto">
+        <div class="nav-scroll">
+          <nav class="space-y-1">
+            <button type="button" onclick="app.navigate('dashboard')" id="nav-dashboard" class="nav-item">
+              <span class="nav-item-main"><i class="fa-solid fa-chart-pie" aria-hidden="true"></i><span>Resumen</span></span>
+            </button>
+            <button type="button" onclick="app.navigate('receivables')" id="nav-receivables" class="nav-item">
+              <span class="nav-item-main"><i class="fa-solid fa-hand-holding-dollar" aria-hidden="true"></i><span>Por Cobrar (Deben)</span></span>
+              <span id="nav-badge-receivables" class="nav-badge tabular"></span>
+            </button>
+            <button type="button" onclick="app.navigate('payables')" id="nav-payables" class="nav-item">
+              <span class="nav-item-main"><i class="fa-solid fa-money-bill-transfer" aria-hidden="true"></i><span>Por Pagar (Debo)</span></span>
+              <span id="nav-badge-payables" class="nav-badge tabular"></span>
+            </button>
+            <button type="button" onclick="app.navigate('classes')" id="nav-classes" class="nav-item">
+              <span class="nav-item-main"><i class="fa-solid fa-chalkboard-user" aria-hidden="true"></i><span>Horas Clases</span></span>
+              <span id="nav-badge-classes" class="nav-badge tabular"></span>
+            </button>
+            <button type="button" onclick="app.navigate('savings')" id="nav-savings" class="nav-item">
+              <span class="nav-item-main"><i class="fa-solid fa-piggy-bank" aria-hidden="true"></i><span>Ahorros</span></span>
+            </button>
+            <button type="button" onclick="app.navigate('memberships')" id="nav-memberships" class="nav-item">
+              <span class="nav-item-main"><i class="fa-solid fa-id-card" aria-hidden="true"></i><span>Membresías</span></span>
+              <span id="nav-badge-memberships" class="nav-badge tabular"></span>
+            </button>
+          </nav>
 
-        <nav class="px-4 space-y-2 mt-4">
-          <button
-            onclick="app.navigate('dashboard')"
-            id="nav-dashboard"
-            class="nav-item w-full flex items-center space-x-3 px-4 py-3 rounded-xl transition-all duration-200 hover:bg-white/5 text-gray-300 hover:text-white"
-          >
-            <i class="fa-solid fa-chart-pie w-5"></i>
-            <span>Resumen</span>
-          </button>
-          <button
-            onclick="app.navigate('receivables')"
-            id="nav-receivables"
-            class="nav-item w-full flex items-center space-x-3 px-4 py-3 rounded-xl transition-all duration-200 hover:bg-white/5 text-gray-300 hover:text-white"
-          >
-            <i class="fa-solid fa-hand-holding-dollar w-5"></i>
-            <span>Por Cobrar (Deben)</span>
-          </button>
-          <button
-            onclick="app.navigate('payables')"
-            id="nav-payables"
-            class="nav-item w-full flex items-center space-x-3 px-4 py-3 rounded-xl transition-all duration-200 hover:bg-white/5 text-gray-300 hover:text-white"
-          >
-            <i class="fa-solid fa-money-bill-transfer w-5"></i>
-            <span>Por Pagar (Debo)</span>
-          </button>
-          <button
-            onclick="app.navigate('classes')"
-            id="nav-classes"
-            class="nav-item w-full flex items-center space-x-3 px-4 py-3 rounded-xl transition-all duration-200 hover:bg-white/5 text-gray-300 hover:text-white"
-          >
-            <i class="fa-solid fa-chalkboard-user w-5"></i>
-            <span>Horas Clases</span>
-          </button>
-          <button
-            onclick="app.navigate('savings')"
-            id="nav-savings"
-            class="nav-item w-full flex items-center space-x-3 px-4 py-3 rounded-xl transition-all duration-200 hover:bg-white/5 text-gray-300 hover:text-white"
-          >
-            <i class="fa-solid fa-piggy-bank w-5"></i>
-            <span>Ahorros</span>
-          </button>
-          <button
-            onclick="app.navigate('memberships')"
-            id="nav-memberships"
-            class="nav-item w-full flex items-center space-x-3 px-4 py-3 rounded-xl transition-all duration-200 hover:bg-white/5 text-gray-300 hover:text-white"
-          >
-            <i class="fa-solid fa-id-card w-5"></i>
-            <span>Membresías</span>
-          </button>
-        </nav>
-
-        <!-- Data Management -->
-        <div class="px-4 mb-2 mt-4 border-t border-gray-700/30 pt-4">
-             <p class="px-4 text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Datos</p>
-            <div class="mb-1">
-              <button
-                id="backup-menu-btn"
-                onclick="toggleBackupMenu()"
-                class="w-full flex items-center justify-between px-4 py-2 rounded-xl transition-all duration-200 hover:bg-white/5 text-gray-400 hover:text-brand-500 text-sm group"
-              >
-                <span class="flex items-center space-x-3">
-                  <i class="fa-solid fa-database w-5 group-hover:scale-110 transition-transform"></i>
-                  <span>Respaldos JSON</span>
-                </span>
-                <i id="backup-chevron" class="fa-solid fa-chevron-down text-xs transition-transform"></i>
-              </button>
-              <div id="backup-actions" class="hidden mt-2 ml-8 space-y-1">
-                <button onclick="app.downloadBackup(); app.closeBackupMenu()" class="w-full text-left px-4 py-2 rounded-xl transition-all duration-200 hover:bg-white/5 text-gray-400 hover:text-brand-500 text-sm">
-                  Exportar JSON
-                </button>
-                <label class="w-full block text-left px-4 py-2 rounded-xl transition-all duration-200 hover:bg-white/5 text-gray-400 hover:text-brand-500 text-sm cursor-pointer">
-                  Restaurar
-                  <input type="file" class="hidden" onchange="app.restoreBackup(this); app.closeBackupMenu()" accept=".json">
-                </label>
-              </div>
+          <div class="nav-divider"></div>
+          <div class="nav-group-label">Datos</div>
+          <div>
+            <button type="button" id="backup-menu-btn" onclick="toggleBackupMenu()" class="nav-item" aria-expanded="false">
+              <span class="nav-item-main"><i class="fa-solid fa-database" aria-hidden="true"></i><span>Respaldos JSON</span></span>
+              <i id="backup-chevron" class="fa-solid fa-chevron-down text-xs transition-transform" aria-hidden="true"></i>
+            </button>
+            <div id="backup-actions" class="hidden backup-sub">
+              <button type="button" onclick="app.downloadBackup(); app.closeBackupMenu()">Exportar JSON</button>
+              <label>
+                Restaurar desde archivo
+                <input type="file" class="hidden" onchange="app.restoreBackup(this); app.closeBackupMenu()" accept=".json" />
+              </label>
             </div>
-            <button data-mobile-auth class="hidden w-full text-left px-4 py-2 rounded-xl transition-all duration-200 hover:bg-white/5 text-gray-400 hover:text-brand-500 text-sm"></button>
-        </div>
-
-        <div id="sidebar-balance-card" class="p-4 border-t border-gray-700/50">
-          <div class="rounded-xl border border-gray-700 bg-gray-900 p-4">
-            <p class="text-xs text-gray-400 mb-1">Balance neto</p>
-            <p id="sidebar-balance" class="text-xl font-bold tabular-nums text-white">
-              $ 0.00
-            </p>
           </div>
+          <button type="button" data-mobile-auth class="hidden nav-item text-sm"></button>
         </div>
 
-        </div><!-- end scrollable -->
+        <div id="sidebar-balance-card" class="sidebar-foot hidden">
+          <p class="sidebar-balance-label">Balance neto</p>
+          <p id="sidebar-balance" class="sidebar-balance-value tabular amt-zero">$0,00</p>
+        </div>
       </aside>
 
-      <!-- Main Content -->
-      <main
-        id="app-scroll-container"
-        class="flex-1 overflow-y-auto relative bg-gray-900"
-      >
-        <!-- Desktop + Mobile Header -->
-        <div
-          class="app-header flex items-center justify-between p-4 bg-gray-800/80 backdrop-blur-md border-b border-gray-700/50 sticky top-0 z-[60] isolate"
-        >
-          <!-- Left: hamburger + title (mobile) -->
-          <div class="flex items-center space-x-3">
+      <!-- Área principal -->
+      <div id="app-scroll-container" class="flex-1 min-w-0 overflow-y-auto overflow-x-hidden relative bg-gray-900">
+        <header class="app-header">
+          <div class="topbar-left">
             <button
+              type="button"
               id="sidebar-toggle"
               onclick="toggleSidebar()"
-              class="hidden md:inline-flex p-2 rounded-lg text-gray-300 hover:text-white hover:bg-white/10 transition-colors"
-              title="Mostrar/Ocultar menú"
+              class="icon-btn hidden md:inline-flex"
+              title="Mostrar u ocultar menú"
+              aria-label="Mostrar u ocultar menú"
             >
-              <i class="fa-solid fa-bars text-xl"></i>
+              <i class="fa-solid fa-bars" aria-hidden="true"></i>
             </button>
-            <h1 class="text-xl font-bold text-white md:hidden"><span class="text-brand-400">Control</span>Pagos</h1>
+            <span class="mobile-brand"><i class="fa-solid fa-wallet" aria-hidden="true"></i>ControlPagos</span>
           </div>
 
-          <form method="post" action="/logout" class="ml-auto mr-2">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button class="p-2 rounded-lg text-gray-300 hover:text-white hover:bg-white/10" title="Cerrar sesión">
-              <i class="fa-solid fa-right-from-bracket"></i>
-            </button>
-          </form>
-
-          <!-- Right: Theme dropdown -->
-          <div class="relative">
-            <button
-              id="theme-dropdown-btn"
-              onclick="toggleThemeDropdown()"
-              class="flex items-center space-x-2 px-3 py-2 rounded-xl bg-gray-700/60 hover:bg-gray-700 border border-gray-600/50 text-gray-300 hover:text-white transition-all text-sm"
-            >
-              <i class="fa-solid fa-palette text-brand-500"></i>
-              <span id="current-theme-name" class="hidden sm:inline">Green Cascade</span>
-              <i class="fa-solid fa-chevron-down text-xs transition-transform" id="theme-chevron"></i>
-            </button>
-            <!-- Dropdown -->
-            <div
-              id="theme-dropdown"
-              class="hidden absolute right-0 mt-2 w-48 bg-gray-800 border border-gray-700 rounded-xl shadow-2xl overflow-hidden z-30"
-            >
-              {% for theme_id, theme_name in [("green-cascade", "Green Cascade"), ("musgo", "Musgo"), ("arena", "Arena"), ("niebla", "Niebla")] %}
-              <button onclick="app.setTheme({{ loop.index0 }}); toggleThemeDropdown()" id="theme-opt-{{ loop.index0 }}" class="theme-option w-full flex items-center space-x-3 px-4 py-3 text-sm text-gray-300 hover:bg-white/5 hover:text-white transition">
-                <span class="theme-swatch" data-theme="{{ theme_id }}" aria-hidden="true"></span>
-                <span>{{ theme_name }}</span>
+          <div class="topbar-right">
+            <form method="post" action="/logout">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+              <button type="submit" class="icon-btn" title="Cerrar sesión" aria-label="Cerrar sesión">
+                <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
               </button>
-              {% endfor %}
+            </form>
+
+            <div class="relative">
+              <button
+                type="button"
+                id="theme-dropdown-btn"
+                onclick="toggleThemeDropdown()"
+                class="theme-btn"
+                aria-expanded="false"
+              >
+                <span id="current-theme-swatch" class="theme-swatch" data-theme="green-cascade" aria-hidden="true"></span>
+                <span id="current-theme-name" class="hidden sm:inline">Green Cascade</span>
+                <i class="fa-solid fa-chevron-down text-xs transition-transform" id="theme-chevron" aria-hidden="true"></i>
+              </button>
+              <div id="theme-dropdown" class="hidden theme-menu" role="menu">
+                {% for theme_id, theme_name in [("green-cascade", "Green Cascade"), ("musgo", "Musgo"), ("arena", "Arena"), ("niebla", "Niebla")] %}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onclick="app.setTheme({{ loop.index0 }}); toggleThemeDropdown()"
+                  id="theme-opt-{{ loop.index0 }}"
+                  class="theme-option"
+                >
+                  <span class="theme-swatch" data-theme="{{ theme_id }}" aria-hidden="true"></span>
+                  <span>{{ theme_name }}</span>
+                </button>
+                {% endfor %}
+              </div>
             </div>
           </div>
-        </div>
+        </header>
+
         <div id="pull-refresh-indicator" class="pull-refresh-indicator" role="status" aria-live="polite" aria-label="Actualizar datos">
-          <i class="fa-solid fa-arrow-down"></i>
+          <i class="fa-solid fa-arrow-down" aria-hidden="true"></i>
         </div>
-        <!-- Mobile Menu Dropdown -->
-        <div
-          id="mobile-menu"
-          class="hidden md:hidden bg-gray-800 border-b border-gray-700 absolute w-full z-10"
-        >
-          <button
-            onclick="app.navigate('classes'); toggleMobileMenu()"
-            class="block w-full text-left px-4 py-3 text-gray-300 hover:bg-white/5"
-          >
-            <i class="fa-solid fa-clock w-7 text-brand-400"></i>Horas Clases
+
+        <!-- Menú "Más" en móvil -->
+        <div id="mobile-menu" class="hidden md:hidden" role="menu" aria-label="Más secciones">
+          <button type="button" role="menuitem" onclick="app.navigate('classes'); toggleMobileMenu()" class="quick-add-option">
+            <i class="fa-solid fa-chalkboard-user amt-accent" aria-hidden="true"></i>
+            <span><strong>Horas Clases</strong><small>Registro de horas por alumno</small></span>
           </button>
-          <button
-            onclick="app.navigate('memberships'); toggleMobileMenu()"
-            class="block w-full text-left px-4 py-3 text-gray-300 hover:bg-white/5"
-          >
-            <i class="fa-solid fa-id-card w-7 text-brand-400"></i>Membresías
+          <button type="button" role="menuitem" onclick="app.navigate('savings'); toggleMobileMenu()" class="quick-add-option">
+            <i class="fa-solid fa-piggy-bank amt-accent" aria-hidden="true"></i>
+            <span><strong>Ahorros</strong><small>Dinero resguardado y notas</small></span>
           </button>
-          <button
-            onclick="app.navigate('savings'); toggleMobileMenu()"
-            class="block w-full text-left px-4 py-3 text-gray-300 hover:bg-white/5"
-          >
-            <i class="fa-solid fa-piggy-bank w-7 text-brand-400"></i>Ahorros
+          <button type="button" role="menuitem" onclick="app.navigate('memberships'); toggleMobileMenu()" class="quick-add-option">
+            <i class="fa-solid fa-id-card amt-accent" aria-hidden="true"></i>
+            <span><strong>Membresías</strong><small>Suscripciones y recordatorios</small></span>
           </button>
-          <button
-            onclick="app.downloadBackup(); toggleMobileMenu()"
-            class="block w-full text-left px-4 py-3 text-gray-300 hover:bg-white/5 border-t border-gray-700"
-          >
-            <i class="fa-solid fa-file-code w-7 text-brand-400"></i>Exportar JSON
+          <button type="button" role="menuitem" onclick="app.downloadBackup(); toggleMobileMenu()" class="quick-add-option">
+            <i class="fa-solid fa-file-code amt-accent" aria-hidden="true"></i>
+            <span><strong>Exportar JSON</strong><small>Descargar copia de seguridad</small></span>
           </button>
-          <label class="block w-full text-left px-4 py-3 text-gray-300 hover:bg-white/5 cursor-pointer">
-            <i class="fa-solid fa-upload w-7 text-brand-400"></i>Restaurar JSON
-            <input type="file" class="hidden" onchange="app.restoreBackup(this); toggleMobileMenu()" accept="application/json,.json">
+          <label class="quick-add-option cursor-pointer">
+            <i class="fa-solid fa-upload amt-accent" aria-hidden="true"></i>
+            <span><strong>Restaurar JSON</strong><small>Importar respaldo guardado</small></span>
+            <input type="file" class="hidden" onchange="app.restoreBackup(this); toggleMobileMenu()" accept="application/json,.json" />
           </label>
-          <button data-mobile-auth class="hidden w-full text-left px-4 py-3 text-gray-300 hover:bg-white/5 border-t border-gray-700"></button>
+          <button type="button" data-mobile-auth class="hidden quick-add-option"></button>
         </div>
 
-        <div class="p-6 md:p-10 max-w-7xl mx-auto space-y-8" id="main-view">
-          <!-- navigate() reemplaza este aviso de carga al recibir los datos -->
-          <p role="status" class="py-24 text-center text-gray-400">
-            <i class="fa-solid fa-spinner fa-spin mr-2" aria-hidden="true"></i>Cargando tus datos…
-          </p>
-        </div>
+        <main id="main-view">
+          <div role="status" class="ledger-skeleton" aria-busy="true">
+            <span class="sr-only">Cargando tus datos…</span>
+            <div>
+              <div class="skel-block" style="width: 108px; height: 14px; margin-bottom: 0.7rem;"></div>
+              <div class="skel-block" style="width: 240px; height: 44px; margin-bottom: 1rem;"></div>
+              <div class="skel-bar"></div>
+            </div>
+            <div>
+              <div class="skel-row"><div class="skel-block" style="width: 42%; height: 16px;"></div><div class="skel-block" style="width: 84px; height: 16px;"></div></div>
+              <div class="skel-row"><div class="skel-block" style="width: 34%; height: 16px;"></div><div class="skel-block" style="width: 76px; height: 16px;"></div></div>
+              <div class="skel-row"><div class="skel-block" style="width: 48%; height: 16px;"></div><div class="skel-block" style="width: 88px; height: 16px;"></div></div>
+            </div>
+          </div>
+        </main>
 
+        <!-- Barra inferior móvil -->
         <nav class="mobile-bottom-nav" aria-label="Navegación principal">
-          <button id="mobile-nav-dashboard" class="mobile-nav-item" onclick="app.navigate('dashboard')"><i class="fa-solid fa-chart-pie"></i><span>Resumen</span></button>
-          <button id="mobile-nav-receivables" class="mobile-nav-item" onclick="app.navigate('receivables')"><i class="fa-solid fa-hand-holding-dollar"></i><span>Cobrar</span></button>
-          <button id="quick-add-btn" class="mobile-nav-add" onclick="toggleQuickAdd()" aria-label="Registrar" aria-expanded="false" aria-controls="quick-add-menu"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
-          <button id="mobile-nav-payables" class="mobile-nav-item" onclick="app.navigate('payables')"><i class="fa-solid fa-money-bill-transfer"></i><span>Pagar</span></button>
-          <button id="mobile-more-btn" class="mobile-nav-item" onclick="toggleMoreMenu()"><i class="fa-solid fa-ellipsis"></i><span>Más</span></button>
+          <button type="button" id="mobile-nav-dashboard" class="mobile-nav-item" onclick="app.navigate('dashboard')">
+            <i class="fa-solid fa-chart-pie" aria-hidden="true"></i><span>Resumen</span>
+          </button>
+          <button type="button" id="mobile-nav-receivables" class="mobile-nav-item" onclick="app.navigate('receivables')">
+            <i class="fa-solid fa-hand-holding-dollar" aria-hidden="true"></i><span>Cobrar</span>
+          </button>
+          <button
+            type="button"
+            id="quick-add-btn"
+            class="mobile-nav-add"
+            onclick="toggleQuickAdd()"
+            aria-label="Registrar"
+            aria-expanded="false"
+            aria-controls="quick-add-menu"
+          >
+            <i class="fa-solid fa-plus" aria-hidden="true"></i>
+          </button>
+          <button type="button" id="mobile-nav-payables" class="mobile-nav-item" onclick="app.navigate('payables')">
+            <i class="fa-solid fa-money-bill-transfer" aria-hidden="true"></i><span>Pagar</span>
+          </button>
+          <button type="button" id="mobile-more-btn" class="mobile-nav-item" onclick="toggleMoreMenu()">
+            <i class="fa-solid fa-ellipsis" aria-hidden="true"></i><span>Más</span>
+          </button>
         </nav>
 
-        <!-- Registro rápido desde la barra inferior (solo celular) -->
-        <div id="quick-add-menu" class="hidden md:hidden bg-gray-800" role="menu" aria-label="Registrar">
-          <button role="menuitem" onclick="quickAdd('receivables')" class="quick-add-option">
-            <i class="fa-solid fa-hand-holding-dollar text-emerald-400" aria-hidden="true"></i>
+        <!-- Registro rápido desde "+" en móvil -->
+        <div id="quick-add-menu" class="hidden md:hidden" role="menu" aria-label="Registrar">
+          <button type="button" role="menuitem" onclick="quickAdd('receivables')" class="quick-add-option">
+            <i class="fa-solid fa-hand-holding-dollar amt-pos" aria-hidden="true"></i>
             <span><strong>Me deben</strong><small>Alguien te debe dinero</small></span>
           </button>
-          <button role="menuitem" onclick="quickAdd('payables')" class="quick-add-option">
-            <i class="fa-solid fa-money-bill-transfer text-rose-400" aria-hidden="true"></i>
+          <button type="button" role="menuitem" onclick="quickAdd('payables')" class="quick-add-option">
+            <i class="fa-solid fa-money-bill-transfer amt-neg" aria-hidden="true"></i>
             <span><strong>Debo</strong><small>Le debes dinero a alguien</small></span>
           </button>
-          <button role="menuitem" onclick="quickAdd('classes')" class="quick-add-option">
-            <i class="fa-solid fa-clock text-brand-400" aria-hidden="true"></i>
+          <button type="button" role="menuitem" onclick="quickAdd('classes')" class="quick-add-option">
+            <i class="fa-solid fa-chalkboard-user amt-accent" aria-hidden="true"></i>
             <span><strong>Clase</strong><small>Horas dadas a un alumno</small></span>
           </button>
         </div>
-      </main>
+      </div>
     </div>
 
-    <!-- Modals -->
-    <div
-      id="modal-container"
-      class="fixed inset-0 bg-black/60 backdrop-blur-sm z-[70] hidden flex items-center justify-center p-4 transition-opacity duration-300"
-    >
+    <!-- Modal de registro/edición -->
+    <div id="modal-container" class="fixed inset-0 bg-black/60 z-[70] hidden flex items-center justify-center p-4 transition-opacity duration-200">
       <div
-        class="bg-gray-800 border border-gray-700 rounded-2xl shadow-2xl w-full max-w-lg transform transition-all scale-100 overflow-hidden"
+        class="cp-modal-panel transform transition-all scale-100"
         id="modal-content"
         role="dialog"
         aria-modal="true"
         aria-labelledby="modal-title"
       >
-        <!-- Modal Header -->
-        <div
-          class="flex justify-between items-center p-5 border-b border-gray-700/50 bg-gray-800/50"
-        >
-          <h2 id="modal-title" class="text-xl font-semibold text-white">
-            Nuevo Registro
-          </h2>
-          <button
-            type="button"
-            onclick="app.closeModal()"
-            aria-label="Cerrar"
-            class="-m-2 p-2 rounded-lg text-gray-400 hover:text-white transition-colors"
-          >
-            <i class="fa-solid fa-xmark text-xl" aria-hidden="true"></i>
+        <div class="cp-modal-head">
+          <h2 id="modal-title" class="text-base font-bold text-white">Nuevo registro</h2>
+          <button type="button" onclick="app.closeModal()" aria-label="Cerrar" class="icon-btn">
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
           </button>
         </div>
-        <!-- Modal Body -->
-        <div id="modal-body" class="p-6 space-y-4">
-          <!-- Dynamic Form -->
-        </div>
-        <!-- Modal Footer -->
-        <div
-          class="p-5 border-t border-gray-700/50 bg-gray-800/50 flex justify-end space-x-3"
-        >
-          <button
-            type="button"
-            onclick="app.closeModal()"
-            class="px-4 py-2 rounded-lg text-gray-300 hover:bg-white/5 transition-colors"
-          >
-            Cancelar
-          </button>
-          <button
-            type="button"
-            id="modal-save-btn"
-            class="px-6 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white font-medium transition-all transform active:scale-95"
-          >
-            Guardar
-          </button>
+        <div id="modal-body" class="p-5 space-y-4"></div>
+        <div class="cp-modal-foot">
+          <button type="button" onclick="app.closeModal()" class="btn-ghost">Cancelar</button>
+          <button type="button" id="modal-save-btn" class="btn-primary">Guardar</button>
         </div>
       </div>
     </div>
 
-    <!-- Confirmation Modal -->
-    <div
-      id="confirm-modal"
-      class="fixed inset-0 bg-black/60 backdrop-blur-sm z-[80] hidden flex items-center justify-center p-4 transition-all duration-300"
-    >
+    <!-- Modal de confirmación -->
+    <div id="confirm-modal" class="fixed inset-0 bg-black/60 z-[80] hidden flex items-center justify-center p-4 transition-all duration-200">
       <div
-        class="bg-gray-800 border border-gray-700 rounded-2xl shadow-2xl w-full max-w-sm transform scale-95 opacity-0 transition-all duration-300"
+        class="cp-modal-panel cp-modal-panel--sm transform scale-95 opacity-0 transition-all duration-200"
         id="confirm-modal-content"
         role="alertdialog"
         aria-modal="true"
@@ -328,57 +277,36 @@
         aria-describedby="confirm-message"
       >
         <div class="p-6 text-center">
-          <div
-            class="w-16 h-16 bg-rose-500/10 rounded-full flex items-center justify-center mx-auto mb-4"
-          >
-            <i
-              class="fa-solid fa-triangle-exclamation text-3xl text-rose-500"
-              aria-hidden="true"
-            ></i>
+          <div class="w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-3" style="background:var(--tint-negative);color:var(--theme-negative)">
+            <i id="confirm-icon" class="fa-solid fa-fire text-xl" aria-hidden="true"></i>
           </div>
-          <h2 id="confirm-title" class="text-xl font-bold text-white mb-2">¿Estás seguro?</h2>
-          <p id="confirm-message" class="text-gray-400 text-sm mb-6">
-            Esta acción eliminará el registro permanentemente.
-          </p>
-          <div class="flex space-x-3 justify-center">
-            <button
-              type="button"
-              id="confirm-cancel-btn"
-              onclick="app.closeConfirmModal()"
-              class="px-5 py-2.5 rounded-xl bg-gray-700 hover:bg-gray-600 text-white font-medium transition"
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              id="confirm-delete-btn"
-              class="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-medium transition"
-            >
-              Eliminar
-            </button>
+          <h2 id="confirm-title" class="text-base font-bold text-white mb-2">¿Estás seguro?</h2>
+          <p id="confirm-message" class="confirm-desc">Esta acción eliminará el registro permanentemente.</p>
+          <div class="flex gap-3 justify-center">
+            <button type="button" id="confirm-cancel-btn" onclick="app.closeConfirmModal()" class="btn-secondary">Cancelar</button>
+            <button type="button" id="confirm-delete-btn" class="btn-danger">Eliminar</button>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- Toast Notification -->
+    <!-- Aviso flotante (Toast) -->
     <div
       id="toast"
       role="status"
       aria-live="polite"
       aria-atomic="true"
-      class="fixed bottom-6 right-6 transform transition-all duration-300 translate-y-20 opacity-0 z-[90]"
+      class="fixed bottom-5 right-5 transform transition-all duration-200 translate-y-20 opacity-0 z-[90]"
     >
-      <div
-        class="bg-gray-800 border border-gray-700 text-white px-6 py-4 rounded-xl shadow-2xl flex items-center space-x-3"
-      >
-        <i id="toast-icon" class="fa-solid fa-circle-check text-emerald-400 text-xl" aria-hidden="true"></i>
+      <div class="toast-pill">
+        <i id="toast-icon" class="fa-solid fa-circle-check amt-pos" aria-hidden="true"></i>
         <span id="toast-message">Operación exitosa</span>
       </div>
     </div>
 
     <script src="/static/js/mobile/native-bridge.js"></script>
     <script src="/static/js/domain/reportFormatter.js"></script>
+    <script src="/static/js/domain/receiptImage.js"></script>
     <script src="/static/js/domain/receivableData.js"></script>
     <script src="/static/js/core/app.js"></script>
     <script src="/static/js/core/api.js"></script>

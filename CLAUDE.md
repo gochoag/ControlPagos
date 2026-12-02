@@ -9,6 +9,14 @@ Lee también [PROJECT_MEMORY.md](PROJECT_MEMORY.md): historial por fecha de lo h
 - Al terminar, deja los cambios en el árbol de trabajo y resume qué archivos tocaste para que el usuario los revise y los suba.
 - Esto aplica también al repo `infra-vps-tecnomovil`.
 
+## Propuestas de diseño (obligatorio antes de tocar la UI real)
+
+- **Nunca modifiques la interfaz del proyecto** (`controlpagos/templates/`, `controlpagos/static/css/`, `controlpagos/static/js/`, `tailwind.config.cjs`, etc.) sin antes presentar una propuesta de diseño interactiva y recibir aprobación explícita del usuario.
+- Cada propuesta nueva va en su propia **subcarpeta dentro de `design/`** (p. ej. `design/2026-12-01-unificacion-ui/`).
+- **Servidor en vivo obligatorio:** al crear una propuesta, levanta un servidor local para que el usuario pueda verla y probarla en el navegador.
+- **No detengas el servidor mientras el prototipo esté en revisión o iteración:** si el usuario pide ajustes sobre ese prototipo, edita los archivos en `design/<subcarpeta>/` manteniendo el mismo servidor encendido.
+- **Solo detén el servidor después de que el usuario apruebe la propuesta** (y entonces aplica los cambios aprobados al proyecto real).
+
 ## El repo es público
 
 - Nunca subas `.env`, `bd.json`, respaldos (`*.dump`, `*.sql`), keystores (`*.jks`, `*.keystore`), APKs ni IPs/credenciales del VPS. Ya están en `.gitignore`: compruébalo con `git check-ignore <archivo>` antes de crear algo sensible.

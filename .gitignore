@@ -38,3 +38,5 @@ docs
 .impeccable/
 PRODUCT.md
 .claude/settings.local.json
+
+design/

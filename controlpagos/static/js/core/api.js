@@ -186,6 +186,7 @@
     });
     await this.loadData();
     this.navigate("dashboard");
+    this.checkMembershipRemindersOnEntry?.();
     this.updateOnlineStatus();
     this._lastForegroundRefreshAt = Date.now();
     window.addEventListener("online", () => {

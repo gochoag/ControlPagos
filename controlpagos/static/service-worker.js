@@ -10,6 +10,7 @@ const SHELL_FILES = [
   "/static/vendor/fontawesome/webfonts/fa-solid-900.woff2",
   "/static/vendor/fontawesome/webfonts/fa-regular-400.woff2",
   "/static/js/domain/reportFormatter.js",
+  "/static/js/domain/receiptImage.js",
   "/static/js/domain/receivableData.js",
   "/static/js/core/app.js",
   "/static/js/core/api.js",
