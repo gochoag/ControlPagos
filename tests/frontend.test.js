@@ -165,17 +165,16 @@ test('mobile has pull to refresh, keeps the header above cards, and uses the web
   expect(launcher).toContain('#012E40');
 });
 
-test('mobile groups keep actions on the edge and refresh without a success toast', () => {
+test('mobile groups keep clean non-overlapping actions and refresh without a success toast', () => {
   const apiSource = fs.readFileSync(apiPath, 'utf8');
   const appSource = fs.readFileSync(appPath, 'utf8');
   const html = fs.readFileSync(path.join(projectRoot, 'controlpagos', 'templates', 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(staticRoot, 'css', 'source.css'), 'utf8');
   expect(apiSource).not.toContain('Datos actualizados');
   expect(appSource).toContain('window.matchMedia');
-  expect(css).toContain('.group-summary > .fa-chevron-down');
-  expect(css).toContain('.group-edit { top: 4rem; right: 6.15rem; }');
-  expect(css).toContain('.group-copy { top: 4rem; right: 3.4rem; }');
-  expect(css).toContain('top: 4.5rem;');
+  expect(css).toContain('.group-tools .icon-btn');
+  expect(css).toContain('grid-template-areas:');
+  expect(css).toContain('"desc desc desc"');
   const serviceWorker = fs.readFileSync(path.join(staticRoot, 'service-worker.js'), 'utf8');
   expect(html).toContain('/static/css/style.css"');
   expect(html).not.toContain('?v=9');
@@ -368,11 +367,111 @@ test('dashboard leads with the net balance and lists who owes, biggest first, es
   const html = container.innerHTML;
 
   expect(html.indexOf('Balance neto')).toBeLessThan(html.indexOf('Me deben'));
-  expect(html).toContain('$35.00');
+  expect(html).toContain('$35,00');
   expect(html.indexOf('Beto')).toBeLessThan(html.indexOf('Ana'));
   expect(html).toContain('Beto &lt;b&gt;&quot;x&quot;');
   expect(html).not.toContain('<b>"x"');
   expect(html).toContain('aria-label="Copiar reporte de Ana"');
+});
+
+test('money and hours formatting uses dot for thousands and comma for decimals', () => {
+  const formatter = require(path.join(staticRoot, 'js', 'domain', 'reportFormatter.js'));
+  expect(formatter.formatMoney(1250.5)).toBe('$1.250,50');
+  expect(formatter.formatMoney(-40)).toBe('-$40,00');
+  expect(formatter.formatMoney(0)).toBe('$0,00');
+  expect(formatter.formatHours(1.5)).toBe('1,5 h');
+  expect(formatter.formatHours(-1)).toBe('-1 h');
+});
+
+test('WhatsApp report puts Persona and TOTAL PENDIENTE on top in a single chronological list', () => {
+  const formatter = require(path.join(staticRoot, 'js', 'domain', 'reportFormatter.js'));
+  const text = formatter.buildGroupReportMessage('Mateo Vega', 'receivables', [
+    { amount: '-40', desc: 'Abono transferencia', date: '2026-11-26T10:00:00Z', isNote: false },
+    { amount: '1120', desc: 'Préstamo matrícula universitaria con descripción larga', date: '2026-11-13T10:00:00Z', isNote: false },
+    { amount: '', desc: 'Nota interna', date: '2026-11-27T10:00:00Z', isNote: true },
+  ]);
+  expect(text).toContain('*Persona: Mateo Vega*');
+  expect(text).toContain('*TOTAL PENDIENTE: $1.080,00*');
+  expect(text.indexOf('*TOTAL PENDIENTE:')).toBeLessThan(text.indexOf('*Detalle:*'));
+  expect(text.indexOf('$1.120,00')).toBeLessThan(text.indexOf('-$40,00'));
+  expect(text).not.toContain('Nota interna');
+  expect(text).not.toContain('|');
+});
+
+test('client lists render negative abonos in red, strict number inputs, and non-trash semantic icons', () => {
+  const { app } = loadApp();
+  app.data = {
+    receivables: [
+      { id: 1, name: 'Ana', amount: '100', desc: 'Cargo', date: '2026-11-01T10:00:00Z', isNote: false },
+      { id: 2, name: 'Ana', amount: '-25', desc: 'Abono parcial', date: '2026-11-05T10:00:00Z', isNote: false },
+    ],
+    receivableContacts: [{ id: 1, name: 'Ana' }, { id: 2, name: 'Beto' }],
+    payables: [], classes: [], memberships: [], savings: [],
+  };
+  const container = { innerHTML: '' };
+  app.renderGenericList(container, 'receivables', 'Por Cobrar (Deben)');
+
+  const html = container.innerHTML;
+  expect(html).toContain('type="number"');
+  expect(html).toContain('amt-neg');
+  expect(html).toContain('-$25,00');
+  expect(html).toContain('fa-fire');
+  expect(html).toContain('fa-user-xmark');
+  expect(html).not.toContain('fa-trash-can');
+  // Ana tiene deuda -> fa-fire; Beto en $0,00 -> fa-user-xmark (no se muestran los dos a la vez).
+  const anaIdx = html.indexOf('title="Ana"');
+  const betoIdx = html.indexOf('title="Beto"');
+  const anaSlice = html.slice(anaIdx, betoIdx);
+  expect(anaSlice).toContain('fa-fire');
+  expect(anaSlice).not.toContain('fa-user-xmark');
+});
+
+test('inline capture turns amount 0 into a note automatically in receivables', () => {
+  const { app, elements } = loadApp();
+  app.data = {
+    receivables: [], receivableContacts: [{ id: 1, name: 'Ana' }],
+    payables: [], classes: [], memberships: [], savings: [],
+  };
+  const cleanId = app.groupDomId('Ana');
+  elements[`inline-amount-${cleanId}`] = { value: '0' };
+  elements[`inline-desc-${cleanId}`] = { value: 'Llamar el viernes' };
+  app.saveData = () => {};
+  app.navigate = () => {};
+  app.showToast = () => {};
+
+  app.saveInlineItem('receivables', 'Ana', cleanId);
+
+  expect(app.data.receivables).toHaveLength(1);
+  expect(app.data.receivables[0].isNote).toBe(true);
+  expect(app.data.receivables[0].amount).toBe('');
+  expect(app.data.receivables[0].desc).toBe('Llamar el viernes');
+});
+
+test('PC entry reminder toast triggers once for active memberships due tomorrow', () => {
+  const { app } = loadApp();
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const yyyyMmDd = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
+  app.data.memberships = [
+    { id: 1, name: 'ChatGPT Plus', cost: '20', nextPayment: yyyyMmDd, active: true },
+    { id: 2, name: 'Pausada', cost: '10', nextPayment: yyyyMmDd, active: false },
+  ];
+  const toasts = [];
+  app.showToast = (msg, type) => toasts.push([msg, type]);
+
+  expect(app.checkMembershipRemindersOnEntry()).toBe(true);
+  expect(app.checkMembershipRemindersOnEntry()).toBe(false);
+  expect(toasts).toHaveLength(1);
+  expect(toasts[0][0]).toContain('ChatGPT Plus');
+  expect(toasts[0][0]).toContain('$20,00');
+  expect(toasts[0][1]).toBe('reminder');
+});
+
+test('login and offline pages read the saved theme before rendering', () => {
+  const loginHtml = fs.readFileSync(path.join(projectRoot, 'controlpagos', 'templates', 'login.html'), 'utf8');
+  const offlineHtml = fs.readFileSync(path.join(staticRoot, 'offline.html'), 'utf8');
+  expect(loginHtml).toContain('localStorage.getItem("themeIndex")');
+  expect(offlineHtml).toContain('localStorage.getItem("themeIndex")');
 });
 
 function loadDialogs() {

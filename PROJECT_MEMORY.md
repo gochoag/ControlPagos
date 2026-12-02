@@ -16,6 +16,22 @@ Bitácora para ponerse al día rápido: qué se hizo y qué se decidió, por fec
 
 ---
 
+## 2026-12-01 — Rediseño integral y unificación visual (Impeccable)
+
+- **Regla de diseño en [CLAUDE.md](CLAUDE.md):** cualquier cambio visual futuro debe presentarse primero como prototipo interactivo en `design/` servido en vivo (sin apagar el servidor mientras se itera; solo se detiene tras aprobación explícita). `design/` y `.impeccable/` quedan en `.gitignore`.
+- **Unificación visual completa** (aprobada en `design/2026-12-01-unificacion-app/propuesta-final/` y verificada con `impeccable-finish-reviewer`: `disposition: ship` y 0 hallazgos de `impeccable detect` en todas las rutas):
+  - **Shell:** barra lateral plegable de `248px` con cabecera de `56px` alineada al píxel con el borde del `topbar`; en móvil, barra inferior de 5 botones (`Resumen · Cobrar · + · Pagar · Más`). Esqueleto inicial de líneas finas en lugar de spinner.
+  - **Resumen:** balance neto protagonista, barra proporcional verde (`Me deben`) / rojo (`Debo`), listas con líneas finas (`Copiar` en un toque), columna derecha `Próximos pagos` clicable hacia Membresías y franja inferior unificada de 3 celdas (`Horas Clases · Ahorros · Membresías`).
+  - **Listas de clientes (`Por Cobrar`, `Por Pagar`, `Horas Clases`, `Ahorros`):** diseño con líneas finas, iconos semánticos sin tachito (`fa-fire` para saldar deuda mientras hay saldo, `fa-user-xmark` solo cuando el saldo ya fue borrado), `<input type="number">` estricto (sin botón `±`), abonos `< 0` en rojo (`Abono`/`Retiro`), botón `Nota` + guardado automático como nota al ingresar `0` en `Por Cobrar` y `Ahorros`, y captura móvil en 2 filas con `Descripción` al 100 % de ancho.
+  - **Formato numérico:** `.` para miles y `,` para decimales (`$1.250,50`, `-$140,00`, `5,5 h`).
+  - **WhatsApp (texto + recibo PNG):** texto con `*Persona:*` y `*TOTAL PENDIENTE:*` arriba y una sola lista cronológica en 2 líneas por movimiento para evitar distorsión con descripciones largas; nuevo `controlpagos/static/js/domain/receiptImage.js` (Canvas 2x HD, fondo blanco `#FFFFFF` sin franjas decorativas) que copia PNG al portapapeles en PC y comparte vía `window.NativeApp.saveAndShareFile` en Android sin requerir nuevo APK.
+  - **Membresías:** tarjetas en 2 columnas (inactivas con contraste WCAG AA completo), banner de recordatorios (`1 día antes`), aviso toast automático al entrar en PC y silencio por suscripción en `localStorage`. *(Notificaciones push nativas en segundo plano en Android quedan como mejora opcional para un release `app-v3` o cron Telegram en VPS.)*
+  - **Estados y temas:** placas limpias `.auth-plate` en `login.html`, bloqueo y `offline.html`, todos leyendo `localStorage.themeIndex` antes de pintar para conservar los 4 temas oscuros (`Green Cascade`, `Musgo`, `Arena`, `Niebla`).
+- **Documentación del sistema:** [DESIGN.md](DESIGN.md) y `.impeccable/design.json` generados a partir del código final.
+- **Pruebas:** `bun test` (32/32) y `pytest` (31/31) en verde.
+
+---
+
 ## 2026-11-15 — Plugin de diseño Impeccable
 
 - Plugin `impeccable` instalado (scope usuario) con `claude plugin install impeccable@impeccable`: en la extensión de VS Code no existe `/plugin`.

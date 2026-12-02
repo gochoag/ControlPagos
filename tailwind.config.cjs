@@ -13,7 +13,7 @@ module.exports = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ["Inter", "Roboto", "system-ui", "sans-serif"],
+        sans: ['"Segoe UI Variable"', '"SF Pro Text"', "-apple-system", "BlinkMacSystemFont", '"Segoe UI"', "Roboto", "system-ui", "sans-serif"],
       },
       colors: {
         // "Blanco" y los verdes/rojos de los montos también siguen al tema: los temas apagados
