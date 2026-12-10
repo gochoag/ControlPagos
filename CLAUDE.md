@@ -1,10 +1,10 @@
 # CLAUDE.md — reglas para agentes en ControlPagos
 
-Lee también [PROJECT_MEMORY.md](PROJECT_MEMORY.md): historial por fecha de lo hecho y las decisiones tomadas. Actualízalo al terminar un cambio relevante (una entrada breve bajo la fecha del día).
+Mantén este archivo sincronizado con [AGENTS.md](AGENTS.md) (usado por Antigravity). Lee también [PROJECT_MEMORY.md](PROJECT_MEMORY.md): historial por fecha de lo hecho y las decisiones tomadas. Actualízalo al terminar un cambio relevante (una entrada breve bajo la fecha del día).
 
 ## Git: solo lectura
 
-- **No ejecutes comandos de git que escriban**: nada de `commit`, `push`, `pull`, `merge`, `rebase`, `reset`, `checkout`/`switch`, `branch -d`, `tag`, `stash` ni `gh pr create`. El usuario hace los commits, el push y los PR con **GitHub Desktop**.
+- **No ejecutes comandos de git que escriban**: nada de `add`, `commit`, `push`, `pull`, `merge`, `rebase`, `reset`, `checkout`/`switch`, `branch -d`, `tag`, `stash` ni `gh pr create`. El usuario hace los commits, el push y los PR con **GitHub Desktop**.
 - Sí puedes leer: `git status`, `git diff`, `git log`, `git show`, `git check-ignore`.
 - Al terminar, deja los cambios en el árbol de trabajo y resume qué archivos tocaste para que el usuario los revise y los suba.
 - Esto aplica también al repo `infra-vps-tecnomovil`.
@@ -16,6 +16,19 @@ Lee también [PROJECT_MEMORY.md](PROJECT_MEMORY.md): historial por fecha de lo h
 - **Servidor en vivo obligatorio:** al crear una propuesta, levanta un servidor local para que el usuario pueda verla y probarla en el navegador.
 - **No detengas el servidor mientras el prototipo esté en revisión o iteración:** si el usuario pide ajustes sobre ese prototipo, edita los archivos en `design/<subcarpeta>/` manteniendo el mismo servidor encendido.
 - **Solo detén el servidor después de que el usuario apruebe la propuesta** (y entonces aplica los cambios aprobados al proyecto real).
+
+## Cero restos de prototipo en producción
+
+- **Los controles, textos y simulaciones del prototipo se quedan únicamente en `design/`**. Al aplicar una propuesta aprobada al proyecto real (`controlpagos/`), descarta todo lo que solo servía para presentar o probar el prototipo:
+  - Nada de botones de prueba o demostración (`Probar aviso`, `Probar toast`, `Probar push`, `Ver muestra`, etc.).
+  - Nada de paneles de inspección o comparadores pensados solo para revisar el prototipo (`Vista previa texto`, pestañas comparativas texto vs imagen, pantallas demo).
+  - Nada de textos de presentación de diseño ni jerga técnica visible para el usuario (`aviso toast`, `Fondo blanco de alto contraste`, `Orden cronológico · textos largos sin distorsión`, etc.).
+  - Nada de promesas o datos simulados que no existan en producción (como horarios ficticios `09:00` de notificaciones push inexistentes).
+- Antes de dar por terminada cualquier migración de `design/` a `controlpagos/`, revisa cada botón y texto visible: si solo servía para demostrar el prototipo y no para el uso diario real, elimínalo.
+
+## Hooks de cumplimiento
+
+- En `.agents/hooks.json` viven los hooks locales de Antigravity: `SessionStart` recuerda leer y cumplir las reglas al iniciar sesión, y `Stop` valida silenciosamente antes de entregar un resultado (cero restos de prototipo en `controlpagos/`, `AGENTS.md`/`CLAUDE.md` íntegros y `style.css` compilado al día) sin pedir confirmaciones por archivo.
 
 ## El repo es público
 

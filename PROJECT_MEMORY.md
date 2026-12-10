@@ -16,6 +16,20 @@ Bitácora para ponerse al día rápido: qué se hizo y qué se decidió, por fec
 
 ---
 
+## 2026-12-08 — Reglas para Antigravity, hooks de cumplimiento y limpieza de restos de prototipo
+
+- **Impeccable doctor:** [DESIGN.md](DESIGN.md) compactado a su mapa (`7.951` bytes; original respaldado en `.impeccable/design-full.md`) y `"buildPath": "code"` guardado en `.impeccable/config.json`.
+- **Reglas unificadas:** creado [AGENTS.md](AGENTS.md) sincronizado con [CLAUDE.md](CLAUDE.md) (Antigravity carga `AGENTS.md`, no `CLAUDE.md`) y añadida la regla explícita de **cero restos de prototipo en producción**.
+- **Hooks locales (`.agents/hooks.json`):** únicamente `SessionStart` (`session_start.py`, recuerda las reglas al iniciar sesión) y `Stop` (`verify_stop.py`, valida silenciosamente antes de entregar un resultado que no haya restos de prototipo en `controlpagos/`, que `AGENTS.md`/`CLAUDE.md` estén al día y que `style.css` esté recompilado; sin prompts `PreToolUse` por archivo). Cubiertos por `tests/test_agent_hooks.py`.
+- **Limpieza de producción y ordenamiento (aprobado en `design/2026-12-08-limpieza-produccion/`):**
+  - **Ordenamiento (`Mayor saldo`):** positivos de mayor a menor → negativos de mayor magnitud a menor (`-$180` antes que `-$60` y `-$40`) → `$0,00` siempre al fondo (A–Z).
+  - **Recibo PNG en modal dedicado (`#receipt-modal`):** eliminados `"Vista previa texto"`, las pestañas comparativas `.wa-box`, los textos de pitch y `.drawer-foot` redundante.
+  - **Membresías:** eliminados `"Probar aviso"`, el horario ficticio `· 09:00` y la jerga `"aviso toast"`; el aviso automático al abrir la app funciona en PC y móvil.
+  - **Consistencia:** captura inline sin párrafo explicativo permanente en reposo; borrar deuda (`fa-fire`) en `Por Cobrar` ahora conserva las notas del cliente; `nextMem` en el Resumen ignora membresías sin fecha; badges del sidebar cuentan todos los grupos con saldo distinto de `$0,00`; tarjeta biométrica de `mobile-auth.js` alineada con `.cp-modal-panel`.
+  - **Pruebas:** `bun test` (36/36) y `pytest` (37/37) en verde; `impeccable detect` con 0 hallazgos bloqueantes/warning.
+
+---
+
 ## 2026-12-01 — Rediseño integral y unificación visual (Impeccable)
 
 - **Regla de diseño en [CLAUDE.md](CLAUDE.md):** cualquier cambio visual futuro debe presentarse primero como prototipo interactivo en `design/` servido en vivo (sin apagar el servidor mientras se itera; solo se detiene tras aprobación explícita). `design/` y `.impeccable/` quedan en `.gitignore`.
