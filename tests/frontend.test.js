@@ -482,6 +482,7 @@ function loadDialogs() {
   const panel = { classList: classes(false) };
   const elements = {
     'modal-container': { id: 'modal-container', classList: classes(true), querySelector() { return panel; } },
+    'receipt-modal': { id: 'receipt-modal', classList: classes(true) },
     'confirm-modal': { id: 'confirm-modal', classList: classes(true) },
     'confirm-modal-content': { classList: classes(false) },
     'confirm-delete-btn': { onclick: null },
@@ -521,14 +522,107 @@ test('Escape closes the topmost open dialog', () => {
   const { app, elements } = loadDialogs();
   const closed = [];
   app.closeConfirmModal = () => closed.push('confirm');
+  app.closeReceiptModal = () => closed.push('receipt');
   app.closeModal = () => closed.push('form');
   const esc = { key: 'Escape', preventDefault() {} };
   app.handleDialogKeys(esc);
   expect(closed).toEqual([]);
   elements['modal-container'].classList.remove('hidden');
+  elements['receipt-modal'].classList.remove('hidden');
   elements['confirm-modal'].classList.remove('hidden');
   app.handleDialogKeys(esc);
   elements['confirm-modal'].classList.add('hidden');
   app.handleDialogKeys(esc);
-  expect(closed).toEqual(['confirm', 'form']);
+  elements['receipt-modal'].classList.add('hidden');
+  app.handleDialogKeys(esc);
+  expect(closed).toEqual(['confirm', 'receipt', 'form']);
+});
+
+test('amount sort orders positives first, then negatives by largest magnitude, and zeros at the bottom', () => {
+  const { app } = loadApp();
+  app.data = {
+    receivables: [
+      { id: 1, name: 'Casa', amount: '230' },
+      { id: 2, name: 'Mateo', amount: '120' },
+      { id: 3, name: 'Juan', amount: '-40' },
+      { id: 4, name: 'Jeremy', amount: '-60' },
+      { id: 5, name: 'Jimmy Pagos', amount: '-180' },
+    ],
+    receivableContacts: [
+      { id: 10, name: 'Nelly' },
+      { id: 11, name: 'Jhon' },
+      { id: 12, name: 'Maye' },
+    ],
+    payables: [], classes: [], memberships: [], savings: [],
+  };
+
+  const ordered = app.getFilteredGroupEntries('receivables').map(([name]) => name);
+  expect(ordered).toEqual(['Casa', 'Mateo', 'Jimmy Pagos', 'Jeremy', 'Juan', 'Jhon', 'Maye', 'Nelly']);
+
+  app.sortState.receivables = 'alpha';
+  const alpha = app.getFilteredGroupEntries('receivables').map(([name]) => name);
+  expect(alpha).toEqual(['Casa', 'Jeremy', 'Jhon', 'Jimmy Pagos', 'Juan', 'Mateo', 'Maye', 'Nelly']);
+});
+
+test('production UI contains no prototype-only buttons, tabs, or simulated schedule copy', () => {
+  const appSource = fs.readFileSync(appPath, 'utf8');
+  const indexHtml = fs.readFileSync(path.join(projectRoot, 'controlpagos', 'templates', 'index.html'), 'utf8');
+  const combined = `${appSource}\n${indexHtml}`;
+
+  for (const banned of [
+    'Probar aviso',
+    'Probar toast',
+    'Probar push',
+    'Vista previa texto',
+    'Fondo blanco de alto contraste',
+    'Orden cronológico · textos largos sin distorsión',
+    'aviso toast',
+    '· 09:00',
+    'wa-tabs',
+  ]) {
+    expect(combined).not.toContain(banned);
+  }
+  expect(indexHtml).toContain('id="receipt-modal"');
+  expect(appSource).toContain('openReceiptModal');
+});
+
+test('clearing receivables debt for a client preserves their notes', () => {
+  const { app } = loadApp();
+  app.data = {
+    receivables: [
+      { id: 1, name: 'Casa', amount: '100', desc: 'Luz', isNote: false },
+      { id: 2, name: 'Casa', amount: '', desc: 'Revisar factura', isNote: true },
+      { id: 3, name: 'Ana', amount: '50', desc: 'Almuerzo', isNote: false },
+    ],
+    receivableContacts: [{ id: 1, name: 'Casa' }, { id: 2, name: 'Ana' }],
+    payables: [], classes: [], memberships: [], savings: [],
+  };
+  app.saveData = () => {};
+  app.closeConfirmModal = () => {};
+  app.navigate = () => {};
+  app.showToast = () => {};
+
+  app.executeDeleteGroup('receivables', 'Casa');
+
+  expect(app.data.receivables).toEqual([
+    { id: 2, name: 'Casa', amount: '', desc: 'Revisar factura', isNote: true },
+    { id: 3, name: 'Ana', amount: '50', desc: 'Almuerzo', isNote: false },
+  ]);
+});
+
+test('dashboard telemetry ignores active memberships without a payment date when showing next due', () => {
+  const { app } = loadApp();
+  app.data = {
+    receivables: [], receivableContacts: [], payables: [], classes: [], savings: [],
+    memberships: [
+      { id: 1, name: 'Dominio', cost: '12', nextPayment: '', active: true },
+    ],
+  };
+  const container = { innerHTML: '' };
+
+  app.renderDashboard(container);
+
+  expect(container.innerHTML).toContain('1 activa');
+  expect(container.innerHTML).toContain('Sin pagos próximos');
+  expect(container.innerHTML).not.toContain('Dominio · Sin fecha');
 });

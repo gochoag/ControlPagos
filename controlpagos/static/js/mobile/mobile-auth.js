@@ -200,8 +200,8 @@
     document.querySelectorAll('[data-mobile-auth]').forEach((button) => {
       button.classList.toggle('hidden', !native());
       button.innerHTML = enabled
-        ? '<i class="fa-solid fa-fingerprint w-7 text-brand-400"></i>Desactivar huella/PIN'
-        : '<i class="fa-solid fa-fingerprint w-7 text-brand-400"></i>Activar huella/PIN';
+        ? '<i class="fa-solid fa-fingerprint amt-accent" aria-hidden="true"></i><span>Desactivar huella/PIN</span>'
+        : '<i class="fa-solid fa-fingerprint amt-accent" aria-hidden="true"></i><span>Activar huella/PIN</span>';
       button.onclick = enabled ? disable : enable;
     });
   }
@@ -210,13 +210,13 @@
     if (document.getElementById('device-enrollment-card')) return;
     const card = document.createElement('section');
     card.id = 'device-enrollment-card';
-    card.className = 'fixed z-50 left-4 right-4 bottom-24 rounded-2xl border border-brand-500/40 bg-gray-800 p-5 shadow-2xl md:left-auto md:w-96';
+    card.className = 'cp-modal-panel fixed z-50 left-4 right-4 bottom-24 p-5 md:left-auto md:w-96';
     card.innerHTML = `
       <div class="flex gap-4">
-        <div class="w-11 h-11 shrink-0 rounded-full bg-brand-500/15 text-brand-400 flex items-center justify-center"><i class="fa-solid fa-fingerprint text-xl"></i></div>
+        <span class="alert-bell-badge" aria-hidden="true"><i class="fa-solid fa-fingerprint"></i></span>
         <div><h2 class="font-semibold text-white">Bloqueo en este tel\u00e9fono</h2><p class="mt-1 text-sm text-gray-400">Tras 15 minutos sin usar la app, pide tu huella o PIN. Tu contrase\u00f1a no se guarda.</p></div>
       </div>
-      <div class="mt-4 flex justify-end gap-2"><button id="device-offer-later" class="px-4 py-2 text-sm text-gray-400">Ahora no</button><button id="device-offer-enable" class="rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white">Activar</button></div>`;
+      <div class="mt-4 flex justify-end gap-2"><button id="device-offer-later" type="button" class="btn-ghost">Ahora no</button><button id="device-offer-enable" type="button" class="btn-primary">Activar</button></div>`;
     document.body.appendChild(card);
     card.querySelector('#device-offer-enable').addEventListener('click', enable);
     card.querySelector('#device-offer-later').addEventListener('click', async () => {

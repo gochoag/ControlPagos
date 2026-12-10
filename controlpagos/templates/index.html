@@ -266,6 +266,35 @@
       </div>
     </div>
 
+    <!-- Modal de recibo PNG -->
+    <div id="receipt-modal" class="fixed inset-0 bg-black/60 z-[75] hidden flex items-center justify-center p-4 transition-opacity duration-200" onclick="if (event.target === this) app.closeReceiptModal()">
+      <div
+        class="cp-modal-panel cp-modal-panel--receipt transform scale-95 opacity-0 transition-all duration-200"
+        id="receipt-modal-content"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="receipt-modal-title"
+      >
+        <div class="cp-modal-head">
+          <h2 id="receipt-modal-title" class="text-base font-bold text-white truncate">Recibo</h2>
+          <button type="button" onclick="app.closeReceiptModal()" aria-label="Cerrar recibo" class="icon-btn">
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+          </button>
+        </div>
+        <div class="receipt-modal-body">
+          <canvas id="receipt-modal-canvas" class="wa-canvas-preview"></canvas>
+        </div>
+        <div class="cp-modal-foot">
+          <button type="button" id="receipt-share-btn" class="btn-secondary">
+            <i class="fa-solid fa-share-nodes" aria-hidden="true"></i>Descargar / Compartir
+          </button>
+          <button type="button" id="receipt-copy-btn" class="btn-primary">
+            <i class="fa-regular fa-copy" aria-hidden="true"></i>Copiar imagen
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- Modal de confirmación -->
     <div id="confirm-modal" class="fixed inset-0 bg-black/60 z-[80] hidden flex items-center justify-center p-4 transition-all duration-200">
       <div

@@ -638,6 +638,7 @@ input:-webkit-autofill:active {
 .note-chip.is-on { background: var(--tint-note); border-color: var(--border-note); color: var(--theme-note-hue); }
 
 .inline-hint { margin: 0.45rem 0 0; font-size: 0.82rem; color: var(--theme-text-muted); min-height: 1.15rem; }
+.inline-hint:empty { display: none; }
 .inline-hint--abono { color: var(--theme-negative); font-weight: 550; }
 .inline-hint--note { color: var(--theme-note-hue); font-weight: 550; }
 
@@ -680,42 +681,21 @@ input:-webkit-autofill:active {
 .record-row:focus-within .record-actions,
 .record-row--note .record-actions { opacity: 1; }
 
-.drawer-foot {
-  margin-top: 0.75rem; padding-top: 0.7rem; border-top: 1px solid var(--border-hairline);
-  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem;
+/* --- Modal de recibo PNG --- */
+#receipt-modal { z-index: 75; }
+.cp-modal-panel--receipt { max-width: 500px; }
+.receipt-modal-body {
+  padding: 1.15rem 1.2rem;
+  display: flex;
+  justify-content: center;
+  max-height: min(68vh, 540px);
+  overflow-y: auto;
+  background: var(--surface-canvas);
 }
-
-/* --- Panel WhatsApp: Texto mejorado + Recibo PNG fondo blanco --- */
-.wa-box {
-  margin-top: 0.85rem; border: 1px solid var(--border-strong);
-  border-radius: 12px; background: var(--surface-canvas); overflow: hidden;
-}
-.wa-box-head {
-  padding: 0.65rem 0.9rem; border-bottom: 1px solid var(--border-hairline);
-  background: var(--surface-subtle); display: flex; flex-wrap: wrap;
-  align-items: center; justify-content: space-between; gap: 0.5rem;
-}
-.wa-tabs {
-  display: inline-flex; background: var(--surface-canvas);
-  border: 1px solid var(--border-hairline); border-radius: 8px; padding: 2px; gap: 2px;
-}
-.wa-tab {
-  height: 28px; padding: 0 0.65rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600;
-  color: var(--theme-text-muted); display: inline-flex; align-items: center; gap: 0.35rem;
-}
-.wa-tab.is-active { background: var(--theme-action); color: var(--theme-strong); }
-.wa-box-body { padding: 0.95rem; }
-.wa-pre {
-  margin: 0; font-family: var(--font-mono); font-size: 0.82rem; line-height: 1.55;
-  white-space: pre-wrap; color: var(--theme-text); background: var(--surface-panel);
-  border: 1px solid var(--border-hairline); border-radius: 9px; padding: 0.85rem 1rem;
-}
-.wa-canvas-wrap { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; }
 .wa-canvas-preview {
-  max-width: 100%; width: 410px; height: auto; border-radius: 8px;
+  max-width: 100%; width: 420px; height: auto; border-radius: 8px;
   border: 1px solid var(--border-hairline); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
 }
-.wa-actions { margin-top: 0.8rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
 
 /* --- MEMBRESÍAS (Diseño A + Alertas 1 día antes) --- */
 .alert-banner {
@@ -900,8 +880,10 @@ input:-webkit-autofill:active {
   .record-actions .icon-btn { width: 38px; height: 38px; }
 
   #modal-container,
+  #receipt-modal,
   #confirm-modal { align-items: flex-end; padding: 0; }
   #modal-content,
+  #receipt-modal-content,
   #confirm-modal-content {
     max-height: 90dvh;
     max-width: 100%;
@@ -909,6 +891,9 @@ input:-webkit-autofill:active {
     border-bottom: 0;
   }
   #modal-body { overflow-y: auto; padding: 1.2rem; }
+  .receipt-modal-body { max-height: 62dvh; padding: 1rem; }
+  .cp-modal-foot { flex-wrap: wrap; }
+  .cp-modal-foot > button { flex: 1 1 auto; }
 
   #toast { left: 1rem; right: 1rem; bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
   #toast > div { justify-content: center; width: 100%; }

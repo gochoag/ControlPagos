@@ -24,8 +24,7 @@ const app = {
   sortState: { receivables: "amount", payables: "amount", classes: "amount", savings: "amount" },
   currentAccordionState: {},
   inlineNoteMode: {},
-  waPreviewState: {}, // `${type}:${name}` -> 'text' | 'image' | null
-  _pcReminderShown: false,
+  _reminderShown: false,
 
   toggleBackupMenu() {
     this.backupMenuOpen = !this.backupMenuOpen;
@@ -62,7 +61,7 @@ const app = {
       localStorage.setItem("cp_mem_alerts_enabled", String(next));
     } catch {}
     this.navigate(this.currentView);
-    this.showToast(next ? "Recordatorios activados (1 día antes)" : "Recordatorios pausados");
+    this.showToast(next ? "Recordatorios activados" : "Recordatorios pausados");
   },
 
   getMutedMembershipIds() {
@@ -86,7 +85,7 @@ const app = {
     const idKey = String(mem.id);
     if (muted.has(idKey)) {
       muted.delete(idKey);
-      this.showToast(`Aviso activado 1 día antes para ${mem.name}`);
+      this.showToast(`Aviso activado para ${mem.name}`);
     } else {
       muted.add(idKey);
       this.showToast(`Aviso silenciado para ${mem.name}`);
@@ -124,7 +123,7 @@ const app = {
     if (Number.isNaN(target.getTime())) return "Sin fecha configurada";
     target.setDate(target.getDate() - 1);
     const dateTxt = target.toLocaleDateString("es-EC", { day: "numeric", month: "short" });
-    return `Aviso 1 día antes (${dateTxt} · 09:00)`;
+    return `Aviso 1 día antes (${dateTxt})`;
   },
 
   getDueSoonMemberships() {
@@ -136,16 +135,12 @@ const app = {
       .sort((a, b) => a.diff - b.diff);
   },
 
-  // En PC: al ingresar a la app muestra el toast de membresías próximas a vencer (mañana, hoy o vencidas).
-  checkMembershipRemindersOnEntry(force = false) {
-    const isDesktop = typeof window === "undefined" || !window.innerWidth || window.innerWidth >= 768;
-    if (!force && (this._pcReminderShown || !isDesktop)) return false;
+  // Al ingresar a la app muestra una sola vez el aviso de membresías próximas a vencer (mañana, hoy o vencidas).
+  checkMembershipRemindersOnEntry() {
+    if (this._reminderShown) return false;
     const due = this.getDueSoonMemberships();
-    if (!due.length) {
-      if (force) this.showToast("No hay membresías próximas a vencer (1 día antes)", "reminder");
-      return false;
-    }
-    this._pcReminderShown = true;
+    if (!due.length) return false;
+    this._reminderShown = true;
     const { mem, diff } = due[0];
     const when = diff < 0 ? `venció hace ${Math.abs(diff)} d` : diff === 0 ? "vence hoy" : "vence mañana";
     const extra = due.length > 1 ? ` (+${due.length - 1} más)` : "";
@@ -226,8 +221,10 @@ const app = {
       const el = document.getElementById(id);
       if (el) el.textContent = text;
     };
-    const recCount = this.getPendingPeople("receivables").length;
-    const payCount = this.getPendingPeople("payables").length;
+    const countNonZero = (type) =>
+      Object.values(this.getGroupedCollection(type)).filter((g) => Math.abs(g.total) > 0.005).length;
+    const recCount = countNonZero("receivables");
+    const payCount = countNonZero("payables");
     const hours = (this.data.classes || []).reduce((sum, i) => sum + Number(i.hours || 0), 0);
     const activeMem = (this.data.memberships || []).filter((m) => m.active !== false).length;
 
@@ -403,7 +400,7 @@ const app = {
     const activeMemberships = [...(this.data.memberships || [])]
       .filter((m) => m.active !== false)
       .sort((a, b) => String(a.nextPayment || "9").localeCompare(String(b.nextPayment || "9")));
-    const nextMem = activeMemberships[0] || null;
+    const nextMem = activeMemberships.find((m) => Boolean(m.nextPayment)) || null;
     const alertsOn = this.areMembershipAlertsEnabled();
 
     const renderSectionRows = (type, title, total, amtClass, list, summary, canCopy) => `
@@ -566,6 +563,22 @@ const app = {
     return map[type] || map.receivables;
   },
 
+  // Orden de saldos: 1) positivos de mayor a menor, 2) negativos de mayor magnitud a menor, 3) ceros al fondo (A-Z).
+  compareBalanceEntries([nameA, groupA], [nameB, groupB]) {
+    const bucket = (total) => (total > 0.005 ? 0 : total < -0.005 ? 1 : 2);
+    const bA = bucket(groupA.total);
+    const bB = bucket(groupB.total);
+    if (bA !== bB) return bA - bB;
+    if (bA === 0) {
+      const diff = groupB.total - groupA.total;
+      if (Math.abs(diff) > 0.0005) return diff;
+    } else if (bA === 1) {
+      const diff = Math.abs(groupB.total) - Math.abs(groupA.total);
+      if (Math.abs(diff) > 0.0005) return diff;
+    }
+    return nameA.localeCompare(nameB, "es", { sensitivity: "base" });
+  },
+
   getFilteredGroupEntries(type) {
     const searchTerm = ((this.searchState && this.searchState[type]) || "").trim().toLowerCase();
     const filter = (this.filterState && this.filterState[type]) || "all";
@@ -582,9 +595,9 @@ const app = {
     if (filter === "notes") entries = entries.filter(([, g]) => g.noteCount > 0);
 
     if (sort === "alpha") {
-      entries.sort(([a], [b]) => a.localeCompare(b, "es"));
+      entries.sort(([a], [b]) => a.localeCompare(b, "es", { sensitivity: "base" }));
     } else {
-      entries.sort(([, a], [, b]) => b.total - a.total);
+      entries.sort((a, b) => this.compareBalanceEntries(a, b));
     }
     return entries;
   },
@@ -642,8 +655,6 @@ const app = {
         </div>
       </div>
     `;
-
-    this.drawVisibleReceiptCanvases(container);
   },
 
   buildVoucherListHtml(type, meta) {
@@ -671,8 +682,6 @@ const app = {
       const hasDebt = group.debtCount > 0;
       const settled = Math.abs(group.total) <= 0.005;
       const noteOn = Boolean(this.inlineNoteMode && this.inlineNoteMode[stateKey]);
-      const waMode = (this.waPreviewState && this.waPreviewState[stateKey]) || null;
-      const waText = hasDebt ? this.buildGroupDetailsText(key, type) : "";
       const groupAmtCls = group.total < -0.005 ? "amt-neg" : settled ? "amt-zero" : meta.totalClass;
 
       // Orden cronológico por fecha
@@ -691,8 +700,6 @@ const app = {
           ? "inline-entry is-note-mode"
           : "inline-entry";
 
-      const canvasId = `wa-canvas-${cleanId}`;
-
       return `
         <section class="voucher-group ${isOpen ? "is-open" : ""} ${settled ? "is-settled" : ""}">
           <div class="group-header">
@@ -706,11 +713,11 @@ const app = {
             </button>
 
             <div class="group-tools">
-              <button type="button" onclick="app.copyGroupDetails(${jsKey}, '${type}')" class="group-copy icon-btn icon-btn--accent" ${hasDebt ? "" : "disabled"} title="${hasDebt ? "Copiar texto para WhatsApp" : "No hay saldo pendiente para copiar"}" aria-label="Copiar texto de ${safeKey}">
+              <button type="button" onclick="app.copyGroupDetails(${jsKey}, '${type}')" class="group-copy icon-btn icon-btn--accent" ${hasDebt ? "" : "disabled"} title="${hasDebt ? "Copiar reporte para WhatsApp" : "No hay saldo pendiente para copiar"}" aria-label="Copiar reporte de ${safeKey}">
                 <i class="fa-regular fa-copy" aria-hidden="true"></i>
               </button>
               ${hasDebt ? `
-                <button type="button" onclick="app.toggleWaPreview('${type}', ${jsKey}, 'image', '${cleanId}')" class="icon-btn icon-btn--accent" title="Ver o copiar recibo en imagen" aria-label="Imagen recibo de ${safeKey}">
+                <button type="button" onclick="app.openReceiptModal('${type}', ${jsKey})" class="icon-btn icon-btn--accent" title="Recibo en imagen PNG" aria-label="Ver recibo PNG de ${safeKey}">
                   <i class="fa-regular fa-image" aria-hidden="true"></i>
                 </button>
               ` : ""}
@@ -756,52 +763,8 @@ const app = {
                 ` : ""}
                 <button type="button" onclick="app.saveInlineItem('${type}', ${jsKey}, '${cleanId}')" class="btn-primary inline-submit-btn">Agregar</button>
               </div>
-              <p id="inline-hint-${cleanId}" class="inline-hint">${noteOn ? "Modo nota activo: no suma al total." : (meta.supportsNotes ? "Usa un número negativo para abonos (en rojo), o 0 / botón Nota para guardar una nota." : "Usa un número negativo para registrar un abono (en rojo).")}</p>
+              <p id="inline-hint-${cleanId}" class="inline-hint ${noteOn ? "inline-hint--note" : ""}">${noteOn ? "Modo nota: no suma al saldo." : ""}</p>
             </div>
-
-            ${waMode && waText ? `
-              <div class="wa-box">
-                <div class="wa-box-head">
-                  <div class="wa-tabs" role="tablist">
-                    <button type="button" role="tab" onclick="app.toggleWaPreview('${type}', ${jsKey}, 'text', '${cleanId}')" class="wa-tab ${waMode === "text" ? "is-active" : ""}">
-                      <i class="fa-regular fa-message" aria-hidden="true"></i>Texto WhatsApp
-                    </button>
-                    <button type="button" role="tab" onclick="app.toggleWaPreview('${type}', ${jsKey}, 'image', '${cleanId}')" class="wa-tab ${waMode === "image" ? "is-active" : ""}">
-                      <i class="fa-regular fa-image" aria-hidden="true"></i>Imagen recibo
-                    </button>
-                  </div>
-                  <button type="button" onclick="app.closeWaPreview('${type}', ${jsKey})" class="icon-btn" aria-label="Cerrar comprobante">
-                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
-                  </button>
-                </div>
-                <div class="wa-box-body">
-                  ${waMode === "text" ? `
-                    <pre class="wa-pre">${this.escapeHtml(waText)}</pre>
-                    <div class="wa-actions">
-                      <span class="text-xs text-gray-400">Orden cronológico · textos largos sin distorsión</span>
-                      <button type="button" onclick="app.copyGroupDetails(${jsKey}, '${type}')" class="btn-primary">
-                        <i class="fa-regular fa-copy" aria-hidden="true"></i>Copiar texto
-                      </button>
-                    </div>
-                  ` : `
-                    <div class="wa-canvas-wrap">
-                      <canvas id="${canvasId}" class="wa-canvas-preview" data-receipt-canvas data-r-name="${safeKey}" data-r-type="${type}"></canvas>
-                      <div class="wa-actions w-full">
-                        <span class="text-xs text-gray-400">Fondo blanco de alto contraste</span>
-                        <div class="flex gap-2 flex-wrap">
-                          <button type="button" onclick="app.shareReceiptCanvas('${canvasId}', ${jsKey})" class="btn-secondary">
-                            <i class="fa-solid fa-share-nodes" aria-hidden="true"></i>Descargar / Compartir
-                          </button>
-                          <button type="button" onclick="app.copyReceiptCanvas('${canvasId}', ${jsKey})" class="btn-primary">
-                            <i class="fa-regular fa-copy" aria-hidden="true"></i>Copiar imagen
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  `}
-                </div>
-              </div>
-            ` : ""}
 
             <div class="ledger-entries">
               ${orderedItems.length === 0 ? `
@@ -843,57 +806,48 @@ const app = {
                 `;
               }).join("")}
             </div>
-
-            ${hasDebt ? `
-              <div class="drawer-foot">
-                <div class="flex gap-2 flex-wrap">
-                  <button type="button" onclick="app.toggleWaPreview('${type}', ${jsKey}, '${waMode === "text" ? "close" : "text"}', '${cleanId}')" class="btn-ghost">
-                    <i class="fa-regular fa-message" aria-hidden="true"></i>${waMode === "text" ? "Ocultar texto" : "Vista previa texto"}
-                  </button>
-                  <button type="button" onclick="app.toggleWaPreview('${type}', ${jsKey}, '${waMode === "image" ? "close" : "image"}', '${cleanId}')" class="btn-ghost">
-                    <i class="fa-regular fa-image" aria-hidden="true"></i>${waMode === "image" ? "Ocultar imagen" : "Generar recibo PNG"}
-                  </button>
-                </div>
-                <button type="button" onclick="app.copyGroupDetails(${jsKey}, '${type}')" class="btn-secondary" style="height:34px">
-                  <i class="fa-regular fa-copy" aria-hidden="true"></i>Copiar reporte
-                </button>
-              </div>
-            ` : ""}
           </div>
         </section>
       `;
     }).join("");
   },
 
-  drawVisibleReceiptCanvases(root) {
-    if (!this.receiptImage || !root || typeof root.querySelectorAll !== "function") return;
-    root.querySelectorAll("[data-receipt-canvas]").forEach((canvas) => {
-      const name = canvas.dataset.rName;
-      const type = canvas.dataset.rType;
-      const group = this.getGroupedCollection(type)[name];
-      if (group) {
-        this.receiptImage.renderReceiptCanvas(canvas, name, type, group.items, { locale: "es-EC" });
-      }
+  openReceiptModal(type, name) {
+    const group = this.getGroupedCollection(type)[name];
+    if (!group || !group.debtCount || !this.receiptImage) {
+      this.showToast("No hay movimientos para generar el recibo", "error");
+      return;
+    }
+    const modal = document.getElementById("receipt-modal");
+    const content = document.getElementById("receipt-modal-content");
+    const title = document.getElementById("receipt-modal-title");
+    const canvas = document.getElementById("receipt-modal-canvas");
+    const copyBtn = document.getElementById("receipt-copy-btn");
+    const shareBtn = document.getElementById("receipt-share-btn");
+    if (!modal || !canvas) return;
+
+    title.textContent = `Recibo · ${name}`;
+    this.receiptImage.renderReceiptCanvas(canvas, name, type, group.items, { locale: "es-EC" });
+    copyBtn.onclick = () => this.copyReceiptCanvas("receipt-modal-canvas", name);
+    shareBtn.onclick = () => this.shareReceiptCanvas("receipt-modal-canvas", name);
+
+    this.rememberFocus(modal);
+    modal.classList.remove("hidden");
+    requestAnimationFrame(() => {
+      content?.classList.remove("scale-95", "opacity-0");
+      content?.classList.add("scale-100", "opacity-100");
+      copyBtn?.focus();
     });
   },
 
-  toggleWaPreview(type, name, mode, cleanId) {
-    this.waPreviewState = this.waPreviewState || {};
-    this.currentAccordionState = this.currentAccordionState || {};
-    const stateKey = `${type}:${name}`;
-    if (mode === "close") {
-      this.waPreviewState[stateKey] = null;
-    } else {
-      this.currentAccordionState[cleanId] = true;
-      this.waPreviewState[stateKey] = mode;
-    }
-    this.navigate(this.currentView);
-  },
-
-  closeWaPreview(type, name) {
-    this.waPreviewState = this.waPreviewState || {};
-    this.waPreviewState[`${type}:${name}`] = null;
-    this.navigate(this.currentView);
+  closeReceiptModal() {
+    const modal = document.getElementById("receipt-modal");
+    const content = document.getElementById("receipt-modal-content");
+    if (!modal) return;
+    content?.classList.remove("scale-100", "opacity-100");
+    content?.classList.add("scale-95", "opacity-0");
+    this.restoreFocus(modal);
+    setTimeout(() => modal.classList.add("hidden"), 180);
   },
 
   async copyReceiptCanvas(canvasId, name) {
@@ -901,7 +855,7 @@ const app = {
     if (!canvas || !this.receiptImage) return;
     try {
       const result = await this.receiptImage.copyCanvasImage(canvas, name);
-      if (result === "copied") this.showToast(`Imagen del recibo de ${name} copiada — pégala en WhatsApp`);
+      if (result === "copied") this.showToast(`Imagen del recibo de ${name} copiada`);
       else if (result === "shared") this.showToast(`Recibo de ${name} abierto para compartir`);
       else this.showToast(`Recibo PNG de ${name} descargado`);
     } catch (err) {
@@ -953,14 +907,12 @@ const app = {
     hint.className = "inline-hint";
     if (supportsNotes && num === 0) {
       hint.classList.add("inline-hint--note");
-      hint.textContent = "Valor 0: se guardará automáticamente como nota (no suma al saldo).";
+      hint.textContent = "Valor 0: se guardará como nota (no suma al saldo).";
     } else if (num !== null && num < 0) {
       hint.classList.add("inline-hint--abono");
-      hint.textContent = "Abono detectado: reducirá el saldo y aparecerá en rojo.";
+      hint.textContent = "Abono: se restará del saldo.";
     } else {
-      hint.textContent = supportsNotes
-        ? "Usa un número negativo para abonos (en rojo), o 0 / botón Nota para guardar una nota."
-        : "Usa un número negativo para registrar un abono (en rojo).";
+      hint.textContent = "";
     }
   },
 
@@ -1016,16 +968,11 @@ const app = {
           <div class="alert-banner-info">
             <span class="alert-bell-badge" aria-hidden="true"><i class="fa-solid ${alertsOn ? "fa-bell" : "fa-bell-slash"}"></i></span>
             <div>
-              <p class="alert-banner-title">${alertsOn ? "Recordatorios activos (1 día antes)" : "Recordatorios pausados"}</p>
-              <p class="alert-banner-sub">${alertsOn ? `En PC: aviso toast al ingresar a la app en ${plural(activeAlerts, "membresía", "membresías")} con fecha próxima.` : "Actívalos para recibir aviso antes de renovar o cancelar."}</p>
+              <p class="alert-banner-title">${alertsOn ? "Recordatorios activos" : "Recordatorios pausados"}</p>
+              <p class="alert-banner-sub">${alertsOn ? `Se muestra un aviso al abrir la app 1 día antes del pago (${plural(activeAlerts, "membresía", "membresías")} con fecha).` : "Actívalos para ver un aviso al abrir la app antes del próximo pago."}</p>
             </div>
           </div>
-          <div class="flex gap-2 flex-wrap">
-            <button type="button" onclick="app.checkMembershipRemindersOnEntry(true)" class="btn-secondary">
-              <i class="fa-regular fa-bell" aria-hidden="true"></i>Probar aviso
-            </button>
-            <button type="button" onclick="app.toggleMembershipAlerts()" class="btn-ghost">${alertsOn ? "Pausar" : "Activar"}</button>
-          </div>
+          <button type="button" onclick="app.toggleMembershipAlerts()" class="btn-secondary">${alertsOn ? "Pausar" : "Activar"}</button>
         </section>
 
         ${filtered.length === 0 ? `
@@ -1213,13 +1160,14 @@ const app = {
   },
 
   handleDialogKeys(event) {
-    const modal = ["confirm-modal", "modal-container"]
+    const modal = ["confirm-modal", "receipt-modal", "modal-container"]
       .map((id) => document.getElementById(id))
       .find((el) => el && !el.classList.contains("hidden"));
     if (!modal) return;
     if (event.key === "Escape") {
       event.preventDefault();
       if (modal.id === "confirm-modal") this.closeConfirmModal();
+      else if (modal.id === "receipt-modal") this.closeReceiptModal();
       else this.closeModal();
       return;
     }
@@ -1313,16 +1261,14 @@ const app = {
     const item = this.data[type][index];
     document.getElementById("modal-title").textContent = type === "memberships" ? "Editar membresía" : "Editar registro";
 
-    setTimeout(() => {
-      if (document.getElementById("input-name")) document.getElementById("input-name").value = item.name || item.student || "";
-      if (document.getElementById("input-amount")) document.getElementById("input-amount").value = item.isNote ? "" : (item.amount ?? "");
-      if (document.getElementById("input-hours")) document.getElementById("input-hours").value = item.hours ?? "";
-      if (document.getElementById("input-cost")) document.getElementById("input-cost").value = item.cost ?? "";
-      if (document.getElementById("input-desc")) document.getElementById("input-desc").value = item.desc || "";
-      if (document.getElementById("input-student")) document.getElementById("input-student").value = item.student || "";
-      if (document.getElementById("input-date") && item.nextPayment) document.getElementById("input-date").value = item.nextPayment;
-      if (document.getElementById("input-active")) document.getElementById("input-active").checked = item.active !== false;
-    }, 30);
+    if (document.getElementById("input-name")) document.getElementById("input-name").value = item.name || item.student || "";
+    if (document.getElementById("input-amount")) document.getElementById("input-amount").value = item.isNote ? "" : (item.amount ?? "");
+    if (document.getElementById("input-hours")) document.getElementById("input-hours").value = item.hours ?? "";
+    if (document.getElementById("input-cost")) document.getElementById("input-cost").value = item.cost ?? "";
+    if (document.getElementById("input-desc")) document.getElementById("input-desc").value = item.desc || "";
+    if (document.getElementById("input-student")) document.getElementById("input-student").value = item.student || "";
+    if (document.getElementById("input-date") && item.nextPayment) document.getElementById("input-date").value = item.nextPayment;
+    if (document.getElementById("input-active")) document.getElementById("input-active").checked = item.active !== false;
   },
 
   openConfirmModal(title, message, onConfirm, options = {}) {
@@ -1362,7 +1308,7 @@ const app = {
     if (type === "receivables") {
       this.openConfirmModal(
         `¿Borrar deuda de ${name}?`,
-        "Se eliminarán solo los movimientos de deuda. El cliente quedará guardado en $0,00.",
+        "Se eliminarán solo los movimientos de deuda. El cliente y sus notas se conservarán en $0,00.",
         () => this.executeDeleteGroup(type, name),
         { icon: "fa-fire", label: "Borrar deuda" }
       );
@@ -1379,14 +1325,21 @@ const app = {
   confirmDeleteReceivableContact(name) {
     this.openConfirmModal(
       `¿Eliminar cliente ${name}?`,
-      "Se eliminará la persona y su contacto guardado. Esta acción no se puede deshacer.",
+      "Se eliminará la persona, su contacto y notas guardadas. Esta acción no se puede deshacer.",
       () => this.executeDeleteReceivableContact(name),
       { icon: "fa-user-xmark", label: "Eliminar cliente" }
     );
   },
 
   executeDeleteGroup(type, name) {
-    this.data[type] = this.data[type].filter((item) => (item.name || item.student || "Desconocido") !== name);
+    if (type === "receivables") {
+      // Conserva las notas del cliente, eliminando únicamente movimientos de deuda.
+      this.data.receivables = this.data.receivables.filter(
+        (item) => (item.name || "Desconocido") !== name || Boolean(item.isNote)
+      );
+    } else {
+      this.data[type] = this.data[type].filter((item) => (item.name || item.student || "Desconocido") !== name);
+    }
     this.saveData();
     this.closeConfirmModal();
     this.navigate(this.currentView);
@@ -1596,7 +1549,6 @@ const app = {
     const listEl = document.getElementById("voucher-list");
     if (listEl) {
       listEl.innerHTML = this.buildVoucherListHtml(type, this.getSectionMeta(type));
-      this.drawVisibleReceiptCanvases(listEl);
     } else {
       this.navigate(this.currentView);
     }
