@@ -16,6 +16,18 @@ Bitácora para ponerse al día rápido: qué se hizo y qué se decidió, por fec
 
 ---
 
+## 2026-12-22 — P003 Registro rápido (aprobado y aplicado)
+
+- La primera versión se rechazó: priorizaba PC y no se usó Impeccable. Reglas nuevas en `CLAUDE.md` / `AGENTS.md`: id y fecha por propuesta, dos servidores (PC y varias pantallas) que no se apagan hasta la aprobación, y PC y Android con el mismo peso.
+- **Registro:** en PC se conserva la captura en línea. En móvil y tablet una sola hoja (`openCapture` en `app.js`) registra y edita: monto y descripción en la misma línea, personas recientes y saldo resultante (`describeResult`). El usuario rechazó un selector Deuda / Abono: el signo decide (`-40` = abono, `0` = nota). El campo de monto no lleva `inputmode`: algunos teclados de Android quitan la tecla `-`.
+- **«+» del móvil:** abre la hoja en la sección actual; se eliminó el menú `#quick-add-menu`. «casa» y «Casa» se registran como la misma persona.
+- **Resumen:** «Me deben» y «Debo» pasan a una sola lista, «Cuentas pendientes» (te debe / le debes / pagó de más), sin totales repetidos ni signo menos: el bloque anterior confundía al usuario.
+- **Membresías:** tarjetas compactas ordenadas por fecha de pago y un interruptor para los avisos.
+- **Tablet (768–1023 px):** barra lateral angosta fija. El viewport usa `interactive-widget=resizes-content` para que la hoja quede encima del teclado.
+- No requiere APK nuevo. Pendiente de probar en un Android real: teclado y tecla `-`.
+
+---
+
 ## 2026-12-08 — Reglas para Antigravity, hooks de cumplimiento y limpieza de restos de prototipo
 
 - **Impeccable doctor:** [DESIGN.md](DESIGN.md) compactado a su mapa (`7.951` bytes; original respaldado en `.impeccable/design-full.md`) y `"buildPath": "code"` guardado en `.impeccable/config.json`.

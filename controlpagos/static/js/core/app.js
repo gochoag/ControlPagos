@@ -25,6 +25,15 @@ const app = {
   currentAccordionState: {},
   inlineNoteMode: {},
   _reminderShown: false,
+  showAllPeople: false,
+
+  // Secciones que se registran en la hoja: [título, pestaña]
+  captureSections: {
+    receivables: ["Registrar lo que me deben", "Me deben"],
+    payables: ["Registrar lo que debo", "Debo"],
+    classes: ["Registrar horas de clase", "Clase"],
+    savings: ["Registrar ahorro", "Ahorro"],
+  },
 
   toggleBackupMenu() {
     this.backupMenuOpen = !this.backupMenuOpen;
@@ -117,13 +126,16 @@ const app = {
     return { text: `${shortDate} · en ${diff} d`, urgency: "normal" };
   },
 
-  getAlertScheduleLabel(yyyyMmDd) {
-    if (!yyyyMmDd) return "Sin fecha configurada";
-    const target = new Date(`${yyyyMmDd}T00:00:00`);
-    if (Number.isNaN(target.getTime())) return "Sin fecha configurada";
-    target.setDate(target.getDate() - 1);
-    const dateTxt = target.toLocaleDateString("es-EC", { day: "numeric", month: "short" });
-    return `Aviso 1 día antes (${dateTxt})`;
+  // Texto completo para la tarjeta; null si falta la fecha.
+  getMembershipCardDue(mem) {
+    if (mem.active === false) return { text: "Inactiva", cls: "due-tag--normal" };
+    const diff = this.daysUntilDate(mem.nextPayment);
+    if (diff === null) return null;
+    const date = this.formatShortDate(`${mem.nextPayment}T00:00:00`);
+    if (diff < 0) return { text: `Venció el ${date}, hace ${-diff} ${diff === -1 ? "día" : "días"}`, cls: "due-tag--overdue" };
+    if (diff === 0) return { text: "Vence hoy", cls: "due-tag--soon" };
+    if (diff === 1) return { text: `Vence mañana, ${date}`, cls: "due-tag--soon" };
+    return { text: `Vence el ${date}, en ${diff} días`, cls: diff <= 5 ? "due-tag--soon" : "due-tag--normal" };
   },
 
   getDueSoonMemberships() {
@@ -166,8 +178,6 @@ const app = {
     document.querySelectorAll(".mobile-nav-item").forEach((el) => el.classList.remove("is-active"));
     (document.getElementById(`mobile-nav-${view}`) || document.getElementById("mobile-more-btn"))?.classList.add("is-active");
     document.getElementById("mobile-menu")?.classList.add("hidden");
-    document.getElementById("quick-add-menu")?.classList.add("hidden");
-    document.getElementById("quick-add-btn")?.setAttribute("aria-expanded", "false");
     document.getElementById("sidebar-balance-card")?.classList.toggle("hidden", view === "dashboard");
 
     const main = document.getElementById("main-view");
@@ -346,6 +356,26 @@ const app = {
       .sort((a, b) => b.total - a.total);
   },
 
+  // Saldos negativos: personas que pagaron de más.
+  getOverpaidPeople(type) {
+    return Object.entries(this.getGroupedCollection(type))
+      .filter(([, group]) => group.total < -0.005)
+      .map(([name, group]) => ({ name, total: group.total }))
+      .sort((a, b) => a.total - b.total);
+  },
+
+  // Personas con el movimiento más reciente primero.
+  getRecentPeople(type) {
+    const last = (group) => group.items.reduce((max, item) => (String(item.date) > max ? String(item.date) : max), "");
+    return Object.entries(this.getGroupedCollection(type))
+      .sort(([, a], [, b]) => last(b).localeCompare(last(a)))
+      .map(([name, group]) => ({ name, total: group.total }));
+  },
+
+  formatValue(type, value) {
+    return type === "classes" ? this.formatHours(value) : this.formatMoney(value);
+  },
+
   escapeHtml(value) {
     const entities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
     return String(value ?? "").replace(/[&<>"']/g, (char) => entities[char]);
@@ -388,8 +418,6 @@ const app = {
     const posPct = sumAbs > 0 ? Math.round((Math.max(0, totalReceivable) / sumAbs) * 100) : 50;
     const negPct = sumAbs > 0 ? 100 - posPct : 50;
 
-    const owingMe = this.getPendingPeople("receivables");
-    const iOwe = this.getPendingPeople("payables");
     const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
     const people = (count) => plural(count, "persona", "personas");
 
@@ -403,40 +431,34 @@ const app = {
     const nextMem = activeMemberships.find((m) => Boolean(m.nextPayment)) || null;
     const alertsOn = this.areMembershipAlertsEnabled();
 
-    const renderSectionRows = (type, title, total, amtClass, list, summary, canCopy) => `
-      <section aria-labelledby="panel-${type}-title">
-        <div class="way-section-head">
-          <div>
-            <h2 id="panel-${type}-title" class="way-section-title">${title}</h2>
-            <span class="way-section-sub">${summary}</span>
-          </div>
-          <div class="flex items-center gap-3">
-            <span class="font-bold tabular ${total > 0.005 ? amtClass : "amt-zero"}">${this.formatMoney(total)}</span>
-            <button type="button" onclick="app.navigate('${type}')" class="link-btn">Ver detalle</button>
-          </div>
-        </div>
-        ${list.length ? `
-          <ul class="way-list">
-            ${list.slice(0, 5).map(({ name, total: amount }) => {
-              const safeName = this.escapeHtml(name);
-              const jsName = this.escapeHtml(JSON.stringify(name));
-              return `
-                <li class="way-row">
-                  <button type="button" onclick="app.jumpToPerson('${type}', ${jsName})" class="way-row-main">
-                    <span class="way-row-name" title="${safeName}">${safeName}</span>
-                    <span class="way-row-val tabular ${type === "payables" ? "amt-neg" : "amt-zero"}">${this.formatMoney(amount)}</span>
-                  </button>
-                  ${canCopy ? `
-                    <button type="button" onclick="app.copyGroupDetails(${jsName}, '${type}')" class="copy-mini" aria-label="Copiar reporte de ${safeName}" title="Copiar reporte para WhatsApp">
-                      <i class="fa-regular fa-copy" aria-hidden="true"></i><span>Copiar</span>
-                    </button>
-                  ` : ""}
-                </li>`;
-            }).join("")}
-          </ul>
-        ` : ""}
-      </section>
-    `;
+    // Cada renglón se lee como frase: "Casa te debe $230,00". Sin signos ni totales repetidos.
+    const rowsOf = (list, type, label, tone) => list.map((person) => ({ ...person, type, label, tone }));
+    const accountGroups = [
+      rowsOf(this.getPendingPeople("receivables"), "receivables", "te debe", "amt-pos"),
+      rowsOf(this.getPendingPeople("payables"), "payables", "le debes", "amt-neg"),
+      [
+        ...rowsOf(this.getOverpaidPeople("receivables"), "receivables", "pagó de más", "is-over"),
+        ...rowsOf(this.getOverpaidPeople("payables"), "payables", "le pagaste de más", "is-over"),
+      ],
+    ];
+    const accountCount = accountGroups.flat().length;
+    const hasMoreAccounts = accountGroups.some((group) => group.length > 5);
+    const copyLabel = `<i class="fa-regular fa-copy" aria-hidden="true"></i><span>Copiar</span>`;
+
+    const renderAccountRow = ({ name, total: amount, type, label, tone }, startsGroup) => {
+      const safeName = this.escapeHtml(name);
+      const jsName = this.escapeHtml(JSON.stringify(name));
+      return `
+        <li class="way-row acc-row ${startsGroup ? "acc-row--first" : ""}">
+          <button type="button" onclick="app.jumpToPerson('${type}', ${jsName})" class="way-row-main">
+            <span class="acc-who"><span class="way-row-name" title="${safeName}">${safeName}</span><span class="acc-label">${label}</span></span>
+            <span class="way-row-val tabular ${tone}">${this.formatMoney(Math.abs(amount))}</span>
+          </button>
+          ${type === "receivables"
+            ? `<button type="button" onclick="app.copyGroupDetails(${jsName}, '${type}')" class="copy-mini" aria-label="Copiar reporte de ${safeName}" title="Copiar reporte para WhatsApp">${copyLabel}</button>`
+            : `<span class="copy-mini acc-gap" aria-hidden="true">${copyLabel}</span>`}
+        </li>`;
+    };
 
     container.innerHTML = `
       <div class="dash-wrap">
@@ -466,25 +488,20 @@ const app = {
               </div>
             </section>
 
-            ${renderSectionRows(
-              "receivables",
-              "Me deben",
-              totalReceivable,
-              "amt-pos",
-              owingMe,
-              owingMe.length ? `Te deben ${people(owingMe.length)}` : "Nadie te debe",
-              true
-            )}
-
-            ${renderSectionRows(
-              "payables",
-              "Debo",
-              totalPayable,
-              "amt-neg",
-              iOwe,
-              iOwe.length ? `Les debes a ${people(iOwe.length)}` : "No debes nada",
-              false
-            )}
+            <section aria-labelledby="accounts-title">
+              <div class="way-section-head"><h2 id="accounts-title" class="way-section-title">Cuentas pendientes</h2></div>
+              ${accountCount ? `
+                <ul class="way-list">
+                  ${accountGroups.map((group, groupIndex) =>
+                    (this.showAllPeople ? group : group.slice(0, 5))
+                      .map((person, index) => renderAccountRow(person, groupIndex > 0 && index === 0)).join("")
+                  ).join("")}
+                </ul>
+              ` : `<p class="acc-empty">Nadie te debe y no debes nada.</p>`}
+              ${hasMoreAccounts ? `
+                <button type="button" id="accounts-toggle" onclick="app.toggleAllPeople()" class="link-btn" aria-expanded="${this.showAllPeople}">${this.showAllPeople ? "Ver menos" : `Ver las ${accountCount} personas`}</button>
+              ` : ""}
+            </section>
           </div>
 
           <aside class="dash-shoulder" aria-label="Próximos pagos de membresías">
@@ -546,6 +563,12 @@ const app = {
     `;
   },
 
+  toggleAllPeople() {
+    this.showAllPeople = !this.showAllPeople;
+    this.renderDashboard(document.getElementById("main-view"));
+    document.getElementById("accounts-toggle")?.focus({ preventScroll: true });
+  },
+
   jumpToPerson(type, name) {
     const cleanId = this.groupDomId(name);
     this.currentAccordionState = this.currentAccordionState || {};
@@ -555,10 +578,10 @@ const app = {
 
   getSectionMeta(type) {
     const map = {
-      receivables: { supportsNotes: true, supportsContacts: true, positiveClass: "amt-pos", totalClass: "amt-pos", clearTitle: "Borrar deuda pendiente", personLabel: "cliente" },
-      payables: { supportsNotes: false, supportsContacts: false, positiveClass: "amt-zero", totalClass: "amt-neg", clearTitle: "Limpiar historial de deuda", personLabel: "persona" },
-      classes: { supportsNotes: false, supportsContacts: false, positiveClass: "amt-accent", totalClass: "amt-accent", clearTitle: "Limpiar horas pendientes", personLabel: "alumno" },
-      savings: { supportsNotes: true, supportsContacts: false, positiveClass: "amt-accent", totalClass: "amt-accent", clearTitle: "Limpiar movimientos de ahorro", personLabel: "persona" },
+      receivables: { owedText: "Te deben", creditText: "que pagaron de más", creditMeta: "pagó de más", supportsNotes: true, supportsContacts: true, positiveClass: "amt-pos", totalClass: "amt-pos", clearTitle: "Borrar deuda pendiente", personLabel: "cliente" },
+      payables: { owedText: "Debes", creditText: "que pagaste de más", creditMeta: "le pagaste de más", supportsNotes: false, supportsContacts: false, positiveClass: "amt-zero", totalClass: "amt-neg", clearTitle: "Limpiar historial de deuda", personLabel: "persona" },
+      classes: { owedText: "Por cobrar", creditText: "pagadas por adelantado", creditMeta: "pagó por adelantado", supportsNotes: false, supportsContacts: false, positiveClass: "amt-accent", totalClass: "amt-accent", clearTitle: "Limpiar horas pendientes", personLabel: "alumno" },
+      savings: { owedText: "Guardado", creditText: "en negativo", creditMeta: "en negativo", supportsNotes: true, supportsContacts: false, positiveClass: "amt-accent", totalClass: "amt-accent", clearTitle: "Limpiar movimientos de ahorro", personLabel: "persona" },
     };
     return map[type] || map.receivables;
   },
@@ -609,6 +632,8 @@ const app = {
       0
     );
     const totalColor = total > 0.005 ? meta.totalClass : total < -0.005 ? "amt-neg" : "amt-zero";
+    const balances = Object.values(this.getGroupedCollection(type)).map((group) => group.total);
+    const credit = balances.reduce((sum, value) => (value < -0.005 ? sum - value : sum), 0);
     const currentFilter = (this.filterState && this.filterState[type]) || "all";
     const currentSort = (this.sortState && this.sortState[type]) || "amount";
     const filterButtons = [
@@ -619,7 +644,7 @@ const app = {
 
     container.innerHTML = `
       <div class="ledger-shell">
-        <div class="ledger-header list-toolbar">
+        <div class="ledger-header ledger-header--list">
           <div class="ledger-title-wrap">
             <h1 class="ledger-title">${this.escapeHtml(title)}</h1>
             <span class="ledger-total tabular ${totalColor}">${type === "classes" ? this.formatHours(total) : this.formatMoney(total)}</span>
@@ -628,6 +653,7 @@ const app = {
             <i class="fa-solid fa-plus" aria-hidden="true"></i>
             <span>Agregar nuevo</span>
           </button>
+          ${credit ? `<p class="ledger-split tabular">${meta.owedText} ${this.formatValue(type, total + credit)}, menos ${this.formatValue(type, credit)} ${meta.creditText}</p>` : ""}
         </div>
 
         <div class="ledger-controls">
@@ -638,14 +664,15 @@ const app = {
               oninput="app.updateSearch('${type}', this.value)"
               value="${this.escapeHtml((this.searchState && this.searchState[type]) || "")}"
               class="input-field"
-              placeholder="Buscar por nombre o descripción..."
+              placeholder="Nombre o detalle"
+              aria-label="Buscar por nombre o descripción"
               autocomplete="off"
             />
           </div>
           ${filterButtons.map(([id, label]) => `
             <button type="button" onclick="app.setListFilter('${type}', '${id}')" class="chip ${currentFilter === id ? "is-active" : ""}">${label}</button>
           `).join("")}
-          <button type="button" onclick="app.toggleListSort('${type}')" class="chip">
+          <button type="button" onclick="app.toggleListSort('${type}')" class="chip chip-sort">
             <i class="fa-solid fa-arrow-down-wide-short mr-1" aria-hidden="true"></i>${currentSort === "alpha" ? "A–Z" : "Mayor saldo"}
           </button>
         </div>
@@ -693,6 +720,7 @@ const app = {
       const deleteTitle = hasDebt ? meta.clearTitle : `Eliminar ${meta.personLabel}`;
       const deleteIcon = hasDebt ? "fa-solid fa-fire" : "fa-solid fa-user-xmark";
       const deleteBtnClass = hasDebt ? "icon-btn--warn" : "icon-btn--danger";
+      const deleteText = !hasDebt ? deleteTitle : type === "receivables" ? "Borrar deuda" : "Limpiar historial";
 
       const inlineFormClass = !meta.supportsNotes
         ? "inline-entry no-notes"
@@ -707,7 +735,7 @@ const app = {
               <i id="icon-${cleanId}" class="fa-solid fa-chevron-right voucher-chevron" aria-hidden="true"></i>
               <span class="voucher-identity">
                 <span class="voucher-name" title="${safeKey}">${safeKey}</span>
-                <span class="voucher-meta">${plural(group.debtCount, "movimiento", "movimientos")}${group.noteCount ? ` · ${plural(group.noteCount, "nota", "notas")}` : ""}${settled ? " · Al día" : ""}</span>
+                <span class="voucher-meta">${plural(group.debtCount, "movimiento", "movimientos")}${group.noteCount ? ` · ${plural(group.noteCount, "nota", "notas")}` : ""}${settled ? " · Al día" : ""}${group.total < -0.005 ? ` · ${meta.creditMeta}` : ""}</span>
               </span>
               <span class="voucher-amount tabular ${groupAmtCls}">${type === "classes" ? this.formatHours(group.total) : this.formatMoney(group.total)}</span>
             </button>
@@ -716,23 +744,32 @@ const app = {
               <button type="button" onclick="app.copyGroupDetails(${jsKey}, '${type}')" class="group-copy icon-btn icon-btn--accent" ${hasDebt ? "" : "disabled"} title="${hasDebt ? "Copiar reporte para WhatsApp" : "No hay saldo pendiente para copiar"}" aria-label="Copiar reporte de ${safeKey}">
                 <i class="fa-regular fa-copy" aria-hidden="true"></i>
               </button>
-              ${hasDebt ? `
-                <button type="button" onclick="app.openReceiptModal('${type}', ${jsKey})" class="icon-btn icon-btn--accent" title="Recibo en imagen PNG" aria-label="Ver recibo PNG de ${safeKey}">
-                  <i class="fa-regular fa-image" aria-hidden="true"></i>
+              <span class="group-tools-more">
+                ${hasDebt ? `
+                  <button type="button" onclick="app.openReceiptModal('${type}', ${jsKey})" class="icon-btn icon-btn--accent" title="Recibo en imagen PNG" aria-label="Ver recibo PNG de ${safeKey}">
+                    <i class="fa-regular fa-image" aria-hidden="true"></i>
+                  </button>
+                ` : ""}
+                ${meta.supportsContacts ? `
+                  <button type="button" onclick="app.openReceivableContactModal(${jsKey})" class="group-edit icon-btn" title="Editar cliente" aria-label="Editar cliente ${safeKey}">
+                    <i class="fa-solid fa-user-pen" aria-hidden="true"></i>
+                  </button>
+                ` : ""}
+                <button type="button" onclick="${deleteAction}" class="group-delete icon-btn ${deleteBtnClass}" title="${deleteTitle}" aria-label="${deleteTitle} de ${safeKey}">
+                  <i class="${deleteIcon}" aria-hidden="true"></i>
                 </button>
-              ` : ""}
-              ${meta.supportsContacts ? `
-                <button type="button" onclick="app.openReceivableContactModal(${jsKey})" class="group-edit icon-btn" title="Editar cliente" aria-label="Editar cliente ${safeKey}">
-                  <i class="fa-solid fa-user-pen" aria-hidden="true"></i>
-                </button>
-              ` : ""}
-              <button type="button" onclick="${deleteAction}" class="group-delete icon-btn ${deleteBtnClass}" title="${deleteTitle}" aria-label="${deleteTitle} de ${safeKey}">
-                <i class="${deleteIcon}" aria-hidden="true"></i>
-              </button>
+              </span>
             </div>
           </div>
 
           <div id="body-${cleanId}" class="voucher-drawer ${isOpen ? "" : "hidden"}">
+            <!-- Celular y tablet: se registra en la hoja y las acciones llevan nombre. -->
+            <button type="button" onclick="app.openCapture('${type}', { name: ${jsKey} })" class="btn-primary drawer-add"><i class="fa-solid fa-plus" aria-hidden="true"></i>Registrar</button>
+            <div class="drawer-actions">
+              ${hasDebt ? `<button type="button" onclick="app.openReceiptModal('${type}', ${jsKey})" class="btn-ghost"><i class="fa-regular fa-image" aria-hidden="true"></i>Recibo</button>` : ""}
+              ${meta.supportsContacts ? `<button type="button" onclick="app.openReceivableContactModal(${jsKey})" class="btn-ghost"><i class="fa-solid fa-user-pen" aria-hidden="true"></i>Editar cliente</button>` : ""}
+              <button type="button" onclick="${deleteAction}" class="drawer-delete btn-ghost"><i class="${deleteIcon}" aria-hidden="true"></i>${deleteText}</button>
+            </div>
             <!-- Arriba: con muchos registros, registrar uno nuevo no exige bajar hasta el final. -->
             <div class="inline-capture-box">
               <span class="sr-only">Agregar nuevo registro a ${safeKey}</span>
@@ -742,7 +779,7 @@ const app = {
                     type="number"
                     step="${type === "classes" ? "0.5" : "0.01"}"
                     id="inline-amount-${cleanId}"
-                    oninput="app.updateInlineHint('${cleanId}', ${meta.supportsNotes})"
+                    oninput="app.updateInlineHint('${cleanId}', '${type}', ${jsKey})"
                     onkeyup="if(event.key === 'Enter') app.saveInlineItem('${type}', ${jsKey}, '${cleanId}')"
                     class="input-field inline-amt-input tabular"
                     placeholder="${type === "classes" ? "Horas" : "Monto ($)"}"
@@ -763,12 +800,12 @@ const app = {
                 ` : ""}
                 <button type="button" onclick="app.saveInlineItem('${type}', ${jsKey}, '${cleanId}')" class="btn-primary inline-submit-btn">Agregar</button>
               </div>
-              <p id="inline-hint-${cleanId}" class="inline-hint ${noteOn ? "inline-hint--note" : ""}">${noteOn ? "Modo nota: no suma al saldo." : ""}</p>
+              <p id="inline-hint-${cleanId}" aria-live="polite" class="inline-hint ${noteOn ? "inline-hint--note" : ""}">${noteOn ? "Modo nota: no suma al saldo." : ""}</p>
             </div>
 
             <div class="ledger-entries">
               ${orderedItems.length === 0 ? `
-                <p class="mt-4 mb-2 text-sm text-gray-400">Sin movimientos pendientes. Usa el campo de arriba para registrar uno.</p>
+                <p class="mt-4 mb-2 text-sm text-gray-400">Sin movimientos pendientes.</p>
               ` : orderedItems.map((subItem) => {
                 if (subItem.isNote) {
                   return `
@@ -898,22 +935,26 @@ const app = {
     setTimeout(() => document.getElementById(`inline-desc-${cleanId}`)?.focus(), 0);
   },
 
-  updateInlineHint(cleanId, supportsNotes) {
+  // Cómo queda el saldo si se guarda ese monto. El signo decide: 40 es deuda, -40 es abono y 0 es nota.
+  describeResult(type, name, raw, previous = 0) {
+    const value = raw === "" ? null : Number(raw);
+    if (value === null || Number.isNaN(value)) return { text: "", tone: "" };
+    if (value === 0 && this.getSectionMeta(type).supportsNotes) return { text: "Se guarda como nota: no cambia el saldo.", tone: "note" };
+    const current = this.getGroupedCollection(type)[name]?.total || 0;
+    const minus = value < 0 ? (type === "savings" ? "Retiro. " : "Abono. ") : "";
+    return {
+      text: `${minus}${name ? `${name} queda` : "Queda"} en ${this.formatValue(type, current - previous + value)}`,
+      tone: minus ? "abono" : "",
+    };
+  },
+
+  updateInlineHint(cleanId, type, name) {
     const input = document.getElementById(`inline-amount-${cleanId}`);
     const hint = document.getElementById(`inline-hint-${cleanId}`);
     if (!input || !hint) return;
-    const raw = input.value.trim();
-    const num = raw === "" ? null : Number(raw);
-    hint.className = "inline-hint";
-    if (supportsNotes && num === 0) {
-      hint.classList.add("inline-hint--note");
-      hint.textContent = "Valor 0: se guardará como nota (no suma al saldo).";
-    } else if (num !== null && num < 0) {
-      hint.classList.add("inline-hint--abono");
-      hint.textContent = "Abono: se restará del saldo.";
-    } else {
-      hint.textContent = "";
-    }
+    const { text, tone } = this.describeResult(type, name, input.value.trim());
+    hint.className = tone === "note" ? "inline-hint inline-hint--note" : tone === "abono" ? "inline-hint inline-hint--abono" : "inline-hint";
+    hint.textContent = text;
   },
 
   toggleAccordion(id) {
@@ -937,92 +978,78 @@ const app = {
   renderMemberships(container) {
     const all = this.data.memberships || [];
     const currentFilter = (this.filterState && this.filterState.memberships) || "all";
-    const filtered = all.filter((m) =>
-      currentFilter === "active" ? m.active !== false : currentFilter === "inactive" ? m.active === false : true
-    );
     const activeList = all.filter((m) => m.active !== false);
     const activeTotal = activeList.reduce((sum, m) => sum + Number(m.cost || 0), 0);
     const alertsOn = this.areMembershipAlertsEnabled();
-    const activeAlerts = activeList.filter((m) => m.nextPayment && !this.isMembershipAlertMuted(m)).length;
-    const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    // Activas por fecha de pago; sin fecha y luego inactivas al final.
+    const order = (m) => `${m.active === false ? 1 : 0}${m.nextPayment || "9"}`;
+    const filtered = all
+      .filter((m) => currentFilter === "all" || (currentFilter === "active") === (m.active !== false))
+      .sort((a, b) => order(a).localeCompare(order(b)));
 
     container.innerHTML = `
       <div class="ledger-shell">
-        <div class="ledger-header membership-toolbar">
-          <div>
+        <div class="ledger-header">
+          <div class="ledger-title-wrap ledger-title-wrap--stacked">
             <h1 class="ledger-title">Membresías</h1>
-            <p class="mt-1 text-sm text-gray-400 tabular">${this.formatMoney(activeTotal)} / mes en ${plural(activeList.length, "suscripción activa", "suscripciones activas")}</p>
+            <span class="ledger-total tabular amt-zero">${this.formatMoney(activeTotal)}</span>
+            <span class="ledger-total-note">al mes en ${activeList.length} ${activeList.length === 1 ? "activa" : "activas"}</span>
           </div>
-          <div class="flex items-center gap-2 flex-wrap">
-            ${[["all", "Todas"], ["active", "Activas"], ["inactive", "Inactivas"]].map(([id, label]) => `
-              <button type="button" onclick="app.setListFilter('memberships', '${id}')" class="chip ${currentFilter === id ? "is-active" : ""}">${label}</button>
-            `).join("")}
-            <button type="button" onclick="app.openModal('memberships')" class="add-record-btn btn-primary">
-              <i class="fa-solid fa-plus" aria-hidden="true"></i>
-              <span>Nueva membresía</span>
-            </button>
-          </div>
+          <button type="button" onclick="app.openModal('memberships')" class="add-record-btn btn-primary">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i>
+            <span>Agregar</span>
+          </button>
         </div>
 
-        <section class="alert-banner" aria-label="Recordatorios de renovación">
-          <div class="alert-banner-info">
-            <span class="alert-bell-badge" aria-hidden="true"><i class="fa-solid ${alertsOn ? "fa-bell" : "fa-bell-slash"}"></i></span>
-            <div>
-              <p class="alert-banner-title">${alertsOn ? "Recordatorios activos" : "Recordatorios pausados"}</p>
-              <p class="alert-banner-sub">${alertsOn ? `Se muestra un aviso al abrir la app 1 día antes del pago (${plural(activeAlerts, "membresía", "membresías")} con fecha).` : "Actívalos para ver un aviso al abrir la app antes del próximo pago."}</p>
-            </div>
+        <div class="ledger-controls mem-controls">
+          <div class="mem-filters">
+            ${[["all", "Todas"], ["active", "Activas"], ["inactive", "Inactivas"]].map(([id, label]) => `
+              <button type="button" onclick="app.setListFilter('memberships', '${id}')" class="chip ${currentFilter === id ? "is-active" : ""}" aria-pressed="${currentFilter === id}">${label}</button>
+            `).join("")}
           </div>
-          <button type="button" onclick="app.toggleMembershipAlerts()" class="btn-secondary">${alertsOn ? "Pausar" : "Activar"}</button>
-        </section>
+          <button type="button" role="switch" aria-checked="${alertsOn}" onclick="app.toggleMembershipAlerts()" class="mem-switch">
+            <span>Avisarme al abrir la app, 1 día antes</span><span class="switch-track" aria-hidden="true"></span>
+          </button>
+        </div>
 
         ${filtered.length === 0 ? `
           <div class="state-panel">
-            <i class="fa-solid fa-id-card amt-accent text-2xl" aria-hidden="true"></i>
-            <h2 class="mt-3 text-base font-bold text-white">Sin membresías en esta vista</h2>
-            <p class="confirm-desc">Registra tus servicios recurrentes para ver cuánto suman y recibir aviso antes del pago.</p>
-            <button type="button" onclick="app.openModal('memberships')" class="btn-primary"><i class="fa-solid fa-plus" aria-hidden="true"></i>Agregar membresía</button>
+            <h2 class="text-base font-bold text-white">${all.length ? "Ninguna membresía con este filtro" : "Aún no hay membresías"}</h2>
+            <p class="confirm-desc">${all.length ? "Elige Todas para ver la lista completa." : "Agrega un servicio para ver cuánto suman y cuándo se pagan."}</p>
           </div>
         ` : `
           <div class="memberships-grid">
             ${filtered.map((item) => {
               const index = all.indexOf(item);
               const isActive = item.active !== false;
-              const due = this.getMembershipDueInfo(item.nextPayment, isActive);
-              const pillCls = due.urgency === "overdue" ? "due-pill--overdue" : due.urgency === "soon" ? "due-pill--soon" : "";
-              const muted = this.isMembershipAlertMuted(item);
-              const hasAlert = alertsOn && isActive && !muted && Boolean(item.nextPayment);
+              const safeName = this.escapeHtml(item.name);
+              const due = this.getMembershipCardDue(item);
+              const bellOn = !this.isMembershipAlertMuted(item);
 
               return `
                 <article class="mem-card ${isActive ? "" : "is-inactive"}">
-                  <div class="mem-card-body">
-                    <div class="mem-top">
-                      <h2 class="mem-name">${this.escapeHtml(item.name)}</h2>
-                      <span class="due-pill ${pillCls}">${this.escapeHtml(due.text)}</span>
-                    </div>
-                    <div class="mem-price-row">
-                      <span class="mem-cost tabular">${this.formatMoney(item.cost)}</span>
-                      <span class="mem-status"><span class="cp-dot ${isActive ? "cp-dot--pos" : "cp-dot--muted"}"></span>${isActive ? "Activa" : "Inactiva"}</span>
-                    </div>
-                    <p class="mem-desc">${this.escapeHtml(item.desc || "Sin descripción")}</p>
-                    <div class="mem-alert-line ${hasAlert ? "" : "is-off"}">
-                      <i class="fa-regular ${hasAlert ? "fa-bell" : "fa-bell-slash"}" aria-hidden="true"></i>
-                      <span>${hasAlert ? this.escapeHtml(this.getAlertScheduleLabel(item.nextPayment)) : (isActive ? (item.nextPayment ? "Aviso silenciado" : "Sin fecha de pago") : "Alerta desactivada (inactiva)")}</span>
-                    </div>
+                  <div class="mem-top">
+                    <h2 class="mem-name">${safeName}</h2>
+                    <span class="mem-cost tabular">${this.formatMoney(item.cost)}</span>
                   </div>
-                  <div class="mem-foot">
-                    ${isActive && item.nextPayment ? `
-                      <button type="button" onclick="app.toggleMembershipBell(${index})" class="btn-ghost">
-                        <i class="fa-regular ${!muted ? "fa-bell" : "fa-bell-slash"}" aria-hidden="true"></i>${!muted ? "Aviso activo" : "Avisar 1 d antes"}
+                  ${item.desc ? `<p class="mem-desc">${this.escapeHtml(item.desc)}</p>` : ""}
+                  <div class="mem-line">
+                    ${due
+                      ? `<span class="due-tag ${due.cls}">${this.escapeHtml(due.text)}</span>`
+                      : `<button type="button" onclick="app.editItem('memberships', ${index}); document.getElementById('input-date').focus()" class="link-btn">Poner fecha de pago</button>`}
+                    <span class="mem-tools">
+                      ${isActive && item.nextPayment && alertsOn ? `
+                        <button type="button" onclick="app.toggleMembershipBell(${index})" class="icon-btn ${bellOn ? "is-on" : ""}" aria-pressed="${bellOn}" title="${bellOn ? "Silenciar aviso" : "Activar aviso"}" aria-label="Aviso de ${safeName}">
+                          <i class="fa-regular ${bellOn ? "fa-bell" : "fa-bell-slash"}" aria-hidden="true"></i>
+                        </button>
+                      ` : ""}
+                      <button type="button" onclick="app.editItem('memberships', ${index})" class="icon-btn" title="Editar" aria-label="Editar ${safeName}">
+                        <i class="fa-solid fa-pen" aria-hidden="true"></i>
                       </button>
-                    ` : `<span></span>`}
-                    <div class="flex gap-1">
-                      <button type="button" onclick="app.editItem('memberships', ${index})" class="btn-ghost">
-                        <i class="fa-solid fa-pen" aria-hidden="true"></i>Editar
+                      <button type="button" onclick="app.deleteItem('memberships', ${index})" class="icon-btn icon-btn--danger" title="Eliminar" aria-label="Eliminar ${safeName}">
+                        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
                       </button>
-                      <button type="button" onclick="app.deleteItem('memberships', ${index})" class="btn-ghost amt-neg">
-                        <i class="fa-solid fa-xmark" aria-hidden="true"></i>Eliminar
-                      </button>
-                    </div>
+                    </span>
                   </div>
                 </article>
               `;
@@ -1035,7 +1062,197 @@ const app = {
 
   // --- MODALES & FORMULARIOS ---
 
+  captureFormHtml(type, isEditing) {
+    const isClass = type === "classes";
+    // Sin inputmode: en algunos Android el teclado decimal no trae la tecla "-".
+    return `
+      <div class="cap-person">
+        <button type="button" class="cap-picked"><span class="pick-name"></span><span class="cap-balance tabular"></span><span class="cap-change">Cambiar</span></button>
+        <input type="text" id="${isClass ? "input-student" : "input-name"}" class="input-field" maxlength="160" autocomplete="off" autocapitalize="words" enterkeyhint="next" placeholder="${isClass ? "Nombre del alumno" : "Nombre"}" aria-label="${isClass ? "Alumno" : "Persona"}" />
+        <div class="person-picks" role="group" aria-label="Recientes"></div>
+      </div>
+      <div class="cap-line">
+        <label class="cap-amount"><span aria-hidden="true">${isClass ? "h" : "$"}</span><input type="number" step="${isClass ? "0.5" : "0.01"}" id="${isClass ? "input-hours" : "input-amount"}" enterkeyhint="next" class="input-field tabular" placeholder="${isClass ? "0" : "0,00"}" aria-label="${isClass ? "Horas" : "Monto en dólares"}" aria-describedby="cap-result" /></label>
+        <input type="text" id="input-desc" class="input-field" maxlength="160" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" aria-label="Descripción" aria-describedby="cap-result" />
+      </div>
+      <p id="cap-result" aria-live="polite"></p>
+      <div class="cap-foot">
+        ${isEditing ? `<button type="button" id="cap-remove" class="btn-ghost amt-neg">Quitar</button>` : ""}
+        ${this.getSectionMeta(type).supportsNotes ? `<button type="button" id="cap-note" class="note-chip"><i class="fa-regular fa-note-sticky" aria-hidden="true"></i>Nota</button>` : ""}
+        <button type="button" id="cap-save" class="btn-primary">${isEditing ? "Actualizar" : "Guardar"}</button>
+      </div>
+    `;
+  },
+
+  // Hoja única para registrar y editar movimientos.
+  // name: persona ya elegida · index: movimiento a editar · targets: pestañas para elegir la sección
+  openCapture(type, { name = "", index = null, targets = false } = {}) {
+    const editing = index === null ? null : this.data[type][index];
+    const currentAmount = editing && !editing.isNote ? Number(editing.amount ?? editing.hours) : 0;
+    const draft = {
+      type,
+      name: editing ? editing.name || editing.student || "" : name,
+      note: Boolean(editing?.isNote),
+      amount: currentAmount ? String(currentAmount) : "",
+      desc: editing?.desc || "",
+    };
+    const originalName = draft.name;
+    draft.picked = Boolean(draft.name);
+    this.editingIndex = index;
+
+    const modal = document.getElementById("modal-container");
+    const panel = document.getElementById("modal-content");
+    const title = document.getElementById("modal-title");
+    const tabs = document.getElementById("modal-targets");
+    const body = document.getElementById("modal-body");
+    const isDesktop = window.matchMedia("(min-width: 1024px)").matches;
+    panel.classList.add("is-capture");
+    title.classList.toggle("sr-only", targets);
+    tabs.classList.toggle("hidden", !targets);
+
+    const draw = () => {
+      const { supportsNotes } = this.getSectionMeta(draft.type);
+      const people = this.getRecentPeople(draft.type);
+      if (!supportsNotes) draft.note = false;
+      title.textContent = editing ? "Editar movimiento" : this.captureSections[draft.type][0];
+      tabs.innerHTML = Object.entries(this.captureSections)
+        .map(([id, [, label]]) => `<button type="button" data-type="${id}" aria-pressed="${id === draft.type}">${label}</button>`)
+        .join("");
+      tabs.querySelectorAll("button").forEach((tab) => {
+        tab.onclick = () => {
+          draft.type = tab.dataset.type;
+          draft.picked = draft.picked && Boolean(this.getGroupedCollection(draft.type)[draft.name]);
+          draw();
+          tabs.querySelector('[aria-pressed="true"]').focus();
+        };
+      });
+      body.innerHTML = this.captureFormHtml(draft.type, Boolean(editing));
+
+      const find = (selector) => body.querySelector(selector);
+      const nameInput = find(".cap-person input");
+      const amount = find(".cap-amount input");
+      const desc = find("#input-desc");
+      const result = find("#cap-result");
+      const picks = find(".person-picks");
+      const noteBtn = find("#cap-note");
+      nameInput.value = draft.name;
+      amount.value = draft.amount;
+      desc.value = draft.desc;
+
+      const paint = () => {
+        const group = this.getGroupedCollection(draft.type)[draft.name];
+        find(".cap-person").classList.toggle("is-picked", draft.picked);
+        find(".cap-picked .pick-name").textContent = draft.name;
+        find(".cap-balance").textContent = group ? this.formatValue(draft.type, group.total) : "Nueva persona";
+        find(".cap-line").classList.toggle("is-note", draft.note);
+        noteBtn?.classList.toggle("is-on", draft.note);
+        noteBtn?.setAttribute("aria-pressed", String(draft.note));
+        desc.placeholder = draft.note ? "Escribe la nota" : "Descripción";
+
+        const previous = draft.name === originalName ? currentAmount : 0;
+        const { text, tone } = draft.note
+          ? { text: "Nota. No cambia el saldo", tone: "note" }
+          : this.describeResult(draft.type, draft.name, draft.amount, previous);
+        result.className = tone === "abono" ? "is-abono" : tone === "note" ? "is-note" : "";
+        result.textContent = text;
+        amount.classList.toggle("amt-neg", tone === "abono");
+
+        const query = draft.name.trim().toLowerCase();
+        const matches = draft.picked ? [] : people.filter((p) => p.name.toLowerCase().includes(query)).slice(0, 6);
+        picks.innerHTML = matches
+          .map((p) => `<button type="button" class="chip"><span class="pick-name">${this.escapeHtml(p.name)}</span><span class="tabular">${this.formatValue(draft.type, p.total)}</span></button>`)
+          .join("");
+        picks.querySelectorAll("button").forEach((btn, i) => { btn.onclick = () => pick(matches[i].name); });
+      };
+      const pick = (chosen) => {
+        draft.name = nameInput.value = chosen;
+        draft.picked = true;
+        paint();
+        (draft.note ? desc : amount).focus();
+      };
+      // "casa" y "Casa" son la misma persona: se adopta el nombre ya registrado.
+      const settleName = () => {
+        const clean = this.sanitizeEntityName(draft.name);
+        const match = people.find((p) => p.name.toLowerCase() === clean.toLowerCase());
+        draft.name = nameInput.value = match ? match.name : clean;
+      };
+      const fail = (message, field) => {
+        result.className = "is-error";
+        result.textContent = message;
+        field.focus();
+      };
+      const save = () => {
+        settleName();
+        if (!draft.name) return fail("Elige o escribe un nombre", nameInput);
+        if (draft.note && !desc.value.trim()) return fail("Escribe la nota", desc);
+        if (!draft.note && draft.amount === "") return fail(draft.type === "classes" ? "Escribe las horas" : "Escribe el monto", amount);
+        if (supportsNotes && Number(draft.amount) === 0 && !desc.value.trim()) return fail("Con monto 0 se guarda como nota: escríbela", desc);
+        if (draft.note) amount.value = "";
+        this.saveItem(draft.type);
+      };
+
+      find(".cap-picked").onclick = () => {
+        draft.picked = false;
+        if (!editing) draft.name = nameInput.value = "";
+        paint();
+        nameInput.focus();
+        nameInput.select();
+      };
+      nameInput.oninput = () => { draft.name = nameInput.value; paint(); };
+      nameInput.onchange = () => { settleName(); paint(); };
+      nameInput.onkeydown = (event) => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        settleName();
+        if (draft.name) pick(draft.name);
+      };
+      amount.oninput = () => { draft.amount = amount.value.trim(); paint(); };
+      amount.onkeydown = (event) => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        desc.focus();
+      };
+      desc.oninput = () => { draft.desc = desc.value; };
+      desc.onkeydown = (event) => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        save();
+      };
+      if (noteBtn) noteBtn.onclick = () => {
+        draft.note = !draft.note;
+        paint();
+        (draft.note ? desc : amount).focus();
+      };
+      if (editing) find("#cap-remove").onclick = () => {
+        this.closeModal();
+        this.deleteItem(type, index);
+      };
+      find("#cap-save").onclick = save;
+      paint();
+    };
+
+    draw();
+    this.rememberFocus(modal);
+    clearTimeout(this._closeModalTimer);
+    // El aviso del registro anterior taparía el monto del siguiente.
+    document.getElementById("toast").classList.add("translate-y-20", "opacity-0");
+    modal.classList.remove("hidden");
+    // Tocar fuera cierra solo si no se pierde nada escrito.
+    modal.onclick = (event) => {
+      if (event.target === modal && !editing && !draft.amount && !draft.desc) this.closeModal();
+    };
+    void panel.offsetWidth; // fija el punto de partida de la animación
+    panel.classList.remove("scale-95", "opacity-0");
+    // El foco va dentro del mismo toque: así Android abre el teclado.
+    // Sin persona elegida no se abre en el celular: taparía los nombres recientes.
+    const focusTarget = draft.picked
+      ? (editing ? ".cap-picked" : ".cap-amount input")
+      : isDesktop ? ".cap-person input" : targets ? '[aria-pressed="true"]' : ".person-picks .chip";
+    panel.querySelector(focusTarget)?.focus({ preventScroll: true });
+  },
+
   openModal(type, prefillName = "", options = {}) {
+    if (this.captureSections[type]) return this.openCapture(type, { name: prefillName });
     const { isEditing = false } = options;
     if (!isEditing) this.editingIndex = null;
 
@@ -1045,14 +1262,21 @@ const app = {
     const saveBtn = document.getElementById("modal-save-btn");
     saveBtn.textContent = isEditing ? "Actualizar" : "Guardar";
 
+    const panel = modal.querySelector("#modal-content");
+    panel?.classList.remove("is-capture");
+    title.classList.remove("sr-only");
+    document.getElementById("modal-targets").classList.add("hidden");
+    modal.onclick = null;
+
     this.rememberFocus(modal);
+    clearTimeout(this._closeModalTimer);
     modal.classList.remove("hidden");
     requestAnimationFrame(() => {
-      modal.querySelector("#modal-content")?.classList.remove("scale-95", "opacity-0");
-      modal.querySelector("#modal-body input, #modal-body textarea, #modal-body select")?.focus();
+      panel?.classList.remove("scale-95", "opacity-0");
+      // Si ya se eligió un campo (p. ej. la fecha), se respeta.
+      if (!body.contains?.(document.activeElement)) modal.querySelector("#modal-body input, #modal-body textarea, #modal-body select")?.focus();
     });
 
-    const safePrefill = this.escapeHtml(prefillName);
     let formHtml = "";
 
     if (type === "receivable-contact") {
@@ -1066,46 +1290,6 @@ const app = {
         </div>
       `;
       saveBtn.onclick = () => this.saveReceivableContact();
-    } else if (type === "receivables" || type === "payables" || type === "savings") {
-      const titles = {
-        receivables: "Registrar lo que me deben",
-        payables: "Registrar lo que debo",
-        savings: "Registrar ahorro",
-      };
-      const supportsNotes = type === "receivables" || type === "savings";
-      title.textContent = titles[type];
-      formHtml = `
-        <div class="field-group">
-          <label class="field-label" for="input-name">${type === "savings" ? "Nombre (dueño del dinero)" : "Nombre (persona o entidad)"}</label>
-          <input type="text" id="input-name" maxlength="160" value="${safePrefill}" class="input-field" placeholder="Ej. Juan, Tienda..." />
-        </div>
-        <div class="field-group">
-          <label class="field-label" for="input-amount">Monto ($) · negativo = abono${supportsNotes ? " · 0 = nota" : ""}</label>
-          <input type="number" step="0.01" id="input-amount" class="input-field tabular" placeholder="0,00" />
-        </div>
-        <div class="field-group">
-          <label class="field-label" for="input-desc">Descripción</label>
-          <textarea id="input-desc" rows="3" maxlength="160" class="input-field" style="height:auto;padding:0.6rem 0.8rem" placeholder="Motivo, abono o nota..."></textarea>
-        </div>
-      `;
-      saveBtn.onclick = () => this.saveItem(type);
-    } else if (type === "classes") {
-      title.textContent = "Registrar horas de clase";
-      formHtml = `
-        <div class="field-group">
-          <label class="field-label" for="input-student">Estudiante</label>
-          <input type="text" id="input-student" maxlength="160" value="${safePrefill}" class="input-field" placeholder="Ej. Juan" />
-        </div>
-        <div class="field-group">
-          <label class="field-label" for="input-hours">Horas (negativo para abono)</label>
-          <input type="number" step="0.5" id="input-hours" class="input-field tabular" placeholder="1,5" />
-        </div>
-        <div class="field-group">
-          <label class="field-label" for="input-desc">Detalles</label>
-          <textarea id="input-desc" rows="2" maxlength="160" class="input-field" style="height:auto;padding:0.6rem 0.8rem"></textarea>
-        </div>
-      `;
-      saveBtn.onclick = () => this.saveItem(type);
     } else if (type === "memberships") {
       title.textContent = "Nueva membresía";
       formHtml = `
@@ -1145,9 +1329,9 @@ const app = {
     document.getElementById("modal-save-btn").onclick = null;
     modal.querySelector("#modal-content")?.classList.add("scale-95", "opacity-0");
     this.restoreFocus(modal);
-    setTimeout(() => {
-      modal.classList.add("hidden");
-    }, 180);
+    // Cancelable: al guardar y volver a abrir enseguida, no debe esconder la hoja nueva.
+    clearTimeout(this._closeModalTimer);
+    this._closeModalTimer = setTimeout(() => modal.classList.add("hidden"), 180);
   },
 
   rememberFocus(modal) {
@@ -1236,19 +1420,25 @@ const app = {
       if (!newItem.name || newItem.cost === "") return this.showToast("Nombre y costo requeridos", "error");
     }
 
+    let message = this.editingIndex != null ? "Registro actualizado" : "Registro guardado correctamente";
     if (this.editingIndex != null) {
       const previousItem = this.data[type][this.editingIndex];
       newItem.id = previousItem.id;
       newItem.date = previousItem.date;
       this.data[type][this.editingIndex] = newItem;
       if (type === "receivables") this.renameReceivableContact(previousItem.name, newItem.name);
-      this.showToast("Registro actualizado");
       this.editingIndex = null;
     } else {
       this.data[type].push(newItem);
       if (type === "receivables") this.upsertReceivableContact(newItem.name);
-      this.showToast(newItem.isNote ? "Nota guardada" : "Registro guardado correctamente");
     }
+    if (this.captureSections[type]) {
+      const who = newItem.name || newItem.student;
+      message = newItem.isNote
+        ? `Nota guardada en ${who}`
+        : `${who} queda en ${this.formatValue(type, this.getGroupedCollection(type)[who].total)}`;
+    }
+    this.showToast(message);
 
     this.saveData();
     this.closeModal();
@@ -1256,19 +1446,16 @@ const app = {
   },
 
   editItem(type, index) {
+    if (this.captureSections[type]) return this.openCapture(type, { index });
     this.editingIndex = index;
     this.openModal(type, "", { isEditing: true });
     const item = this.data[type][index];
-    document.getElementById("modal-title").textContent = type === "memberships" ? "Editar membresía" : "Editar registro";
-
-    if (document.getElementById("input-name")) document.getElementById("input-name").value = item.name || item.student || "";
-    if (document.getElementById("input-amount")) document.getElementById("input-amount").value = item.isNote ? "" : (item.amount ?? "");
-    if (document.getElementById("input-hours")) document.getElementById("input-hours").value = item.hours ?? "";
-    if (document.getElementById("input-cost")) document.getElementById("input-cost").value = item.cost ?? "";
-    if (document.getElementById("input-desc")) document.getElementById("input-desc").value = item.desc || "";
-    if (document.getElementById("input-student")) document.getElementById("input-student").value = item.student || "";
-    if (document.getElementById("input-date") && item.nextPayment) document.getElementById("input-date").value = item.nextPayment;
-    if (document.getElementById("input-active")) document.getElementById("input-active").checked = item.active !== false;
+    document.getElementById("modal-title").textContent = "Editar membresía";
+    document.getElementById("input-name").value = item.name || "";
+    document.getElementById("input-cost").value = item.cost ?? "";
+    document.getElementById("input-date").value = item.nextPayment || "";
+    document.getElementById("input-desc").value = item.desc || "";
+    document.getElementById("input-active").checked = item.active !== false;
   },
 
   openConfirmModal(title, message, onConfirm, options = {}) {

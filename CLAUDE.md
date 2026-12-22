@@ -12,10 +12,13 @@ Mantén este archivo sincronizado con [AGENTS.md](AGENTS.md) (usado por Antigrav
 ## Propuestas de diseño (obligatorio antes de tocar la UI real)
 
 - **Nunca modifiques la interfaz del proyecto** (`controlpagos/templates/`, `controlpagos/static/css/`, `controlpagos/static/js/`, `tailwind.config.cjs`, etc.) sin antes presentar una propuesta de diseño interactiva y recibir aprobación explícita del usuario.
-- Cada propuesta nueva va en su propia **subcarpeta dentro de `design/`** (p. ej. `design/2026-12-01-unificacion-ui/`).
-- **Servidor en vivo obligatorio:** al crear una propuesta, levanta un servidor local para que el usuario pueda verla y probarla en el navegador.
-- **No detengas el servidor mientras el prototipo esté en revisión o iteración:** si el usuario pide ajustes sobre ese prototipo, edita los archivos en `design/<subcarpeta>/` manteniendo el mismo servidor encendido.
-- **Solo detén el servidor después de que el usuario apruebe la propuesta** (y entonces aplica los cambios aprobados al proyecto real).
+- Cada propuesta nueva va en su propia **subcarpeta dentro de `design/`** con **fecha e id correlativo**: `design/AAAA-MM-DD-PNNN-tema/` (p. ej. `design/2026-12-22-P003-registro-rapido/`). El id y la fecha también se ven en el prototipo.
+- **Dos servidores en vivo por propuesta:** 1) la pantalla de **PC** a tamaño completo; 2) **varias pantallas** a la vez: móvil, tablet y PC.
+- **PC y Android pesan lo mismo:** el usuario usa ambos a diario. Una propuesta que solo mejora PC no se aprueba.
+- **Skills de diseño:** usa Impeccable, las de Emil Kowalski y `frontend-design` (responsive y accesibilidad). Si alguna no está activa, dilo antes de empezar.
+- **No detengas los servidores mientras el prototipo esté en revisión o iteración:** si el usuario pide ajustes sobre ese prototipo, edita los archivos en `design/<subcarpeta>/` manteniendo los mismos servidores encendidos.
+- **Enciende los servidores como proceso independiente** (`Start-Process` con `pythonw`), nunca desde el panel de vista previa ni como tarea del agente: la app los cierra sola. Antes de pedir una revisión, comprueba que respondan.
+- **Solo detén los servidores después de que el usuario apruebe la propuesta** (y entonces aplica los cambios aprobados al proyecto real).
 
 ## Cero restos de prototipo en producción
 

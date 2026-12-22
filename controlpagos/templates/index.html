@@ -2,7 +2,7 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#071b25" />
     <meta name="csrf-token" content="{{ csrf_token() }}" />
     <meta name="auth-method" content="{{ auth_method }}" />
@@ -50,25 +50,25 @@
         <div class="nav-scroll">
           <nav class="space-y-1">
             <button type="button" onclick="app.navigate('dashboard')" id="nav-dashboard" class="nav-item">
-              <span class="nav-item-main"><i class="fa-solid fa-chart-pie" aria-hidden="true"></i><span>Resumen</span></span>
+              <span class="nav-item-main" data-short="Resumen"><i class="fa-solid fa-chart-pie" aria-hidden="true"></i><span>Resumen</span></span>
             </button>
             <button type="button" onclick="app.navigate('receivables')" id="nav-receivables" class="nav-item">
-              <span class="nav-item-main"><i class="fa-solid fa-hand-holding-dollar" aria-hidden="true"></i><span>Por Cobrar (Deben)</span></span>
+              <span class="nav-item-main" data-short="Cobrar"><i class="fa-solid fa-hand-holding-dollar" aria-hidden="true"></i><span>Por Cobrar (Deben)</span></span>
               <span id="nav-badge-receivables" class="nav-badge tabular"></span>
             </button>
             <button type="button" onclick="app.navigate('payables')" id="nav-payables" class="nav-item">
-              <span class="nav-item-main"><i class="fa-solid fa-money-bill-transfer" aria-hidden="true"></i><span>Por Pagar (Debo)</span></span>
+              <span class="nav-item-main" data-short="Pagar"><i class="fa-solid fa-money-bill-transfer" aria-hidden="true"></i><span>Por Pagar (Debo)</span></span>
               <span id="nav-badge-payables" class="nav-badge tabular"></span>
             </button>
             <button type="button" onclick="app.navigate('classes')" id="nav-classes" class="nav-item">
-              <span class="nav-item-main"><i class="fa-solid fa-chalkboard-user" aria-hidden="true"></i><span>Horas Clases</span></span>
+              <span class="nav-item-main" data-short="Clases"><i class="fa-solid fa-chalkboard-user" aria-hidden="true"></i><span>Horas Clases</span></span>
               <span id="nav-badge-classes" class="nav-badge tabular"></span>
             </button>
             <button type="button" onclick="app.navigate('savings')" id="nav-savings" class="nav-item">
-              <span class="nav-item-main"><i class="fa-solid fa-piggy-bank" aria-hidden="true"></i><span>Ahorros</span></span>
+              <span class="nav-item-main" data-short="Ahorros"><i class="fa-solid fa-piggy-bank" aria-hidden="true"></i><span>Ahorros</span></span>
             </button>
             <button type="button" onclick="app.navigate('memberships')" id="nav-memberships" class="nav-item">
-              <span class="nav-item-main"><i class="fa-solid fa-id-card" aria-hidden="true"></i><span>Membresías</span></span>
+              <span class="nav-item-main" data-short="Membresías"><i class="fa-solid fa-id-card" aria-hidden="true"></i><span>Membresías</span></span>
               <span id="nav-badge-memberships" class="nav-badge tabular"></span>
             </button>
           </nav>
@@ -77,7 +77,7 @@
           <div class="nav-group-label">Datos</div>
           <div>
             <button type="button" id="backup-menu-btn" onclick="toggleBackupMenu()" class="nav-item" aria-expanded="false">
-              <span class="nav-item-main"><i class="fa-solid fa-database" aria-hidden="true"></i><span>Respaldos JSON</span></span>
+              <span class="nav-item-main" data-short="Respaldos"><i class="fa-solid fa-database" aria-hidden="true"></i><span>Respaldos JSON</span></span>
               <i id="backup-chevron" class="fa-solid fa-chevron-down text-xs transition-transform" aria-hidden="true"></i>
             </button>
             <div id="backup-actions" class="hidden backup-sub">
@@ -210,10 +210,9 @@
             type="button"
             id="quick-add-btn"
             class="mobile-nav-add"
-            onclick="toggleQuickAdd()"
+            onclick="quickAdd()"
             aria-label="Registrar"
-            aria-expanded="false"
-            aria-controls="quick-add-menu"
+            aria-haspopup="dialog"
           >
             <i class="fa-solid fa-plus" aria-hidden="true"></i>
           </button>
@@ -224,29 +223,13 @@
             <i class="fa-solid fa-ellipsis" aria-hidden="true"></i><span>Más</span>
           </button>
         </nav>
-
-        <!-- Registro rápido desde "+" en móvil -->
-        <div id="quick-add-menu" class="hidden md:hidden" role="menu" aria-label="Registrar">
-          <button type="button" role="menuitem" onclick="quickAdd('receivables')" class="quick-add-option">
-            <i class="fa-solid fa-hand-holding-dollar amt-pos" aria-hidden="true"></i>
-            <span><strong>Me deben</strong><small>Alguien te debe dinero</small></span>
-          </button>
-          <button type="button" role="menuitem" onclick="quickAdd('payables')" class="quick-add-option">
-            <i class="fa-solid fa-money-bill-transfer amt-neg" aria-hidden="true"></i>
-            <span><strong>Debo</strong><small>Le debes dinero a alguien</small></span>
-          </button>
-          <button type="button" role="menuitem" onclick="quickAdd('classes')" class="quick-add-option">
-            <i class="fa-solid fa-chalkboard-user amt-accent" aria-hidden="true"></i>
-            <span><strong>Clase</strong><small>Horas dadas a un alumno</small></span>
-          </button>
-        </div>
       </div>
     </div>
 
     <!-- Modal de registro/edición -->
     <div id="modal-container" class="fixed inset-0 bg-black/60 z-[70] hidden flex items-center justify-center p-4 transition-opacity duration-200">
       <div
-        class="cp-modal-panel transform transition-all scale-100"
+        class="cp-modal-panel transform scale-95 opacity-0"
         id="modal-content"
         role="dialog"
         aria-modal="true"
@@ -254,6 +237,7 @@
       >
         <div class="cp-modal-head">
           <h2 id="modal-title" class="text-base font-bold text-white">Nuevo registro</h2>
+          <div id="modal-targets" class="cap-targets hidden" role="group" aria-label="Dónde registrar"></div>
           <button type="button" onclick="app.closeModal()" aria-label="Cerrar" class="icon-btn">
             <i class="fa-solid fa-xmark" aria-hidden="true"></i>
           </button>

@@ -3,32 +3,17 @@ function toggleMobileMenu() {
 }
 
 function toggleMoreMenu() {
-  setQuickAdd(false);
   document.getElementById("mobile-menu")?.classList.toggle("hidden");
 }
 
-function setQuickAdd(open) {
-  const menu = document.getElementById("quick-add-menu");
-  if (!menu) return;
-  menu.classList.toggle("hidden", !open);
-  document.getElementById("quick-add-btn")?.setAttribute("aria-expanded", String(open));
-}
-
-function toggleQuickAdd() {
-  document.getElementById("mobile-menu")?.classList.add("hidden");
-  const menu = document.getElementById("quick-add-menu");
-  if (!menu) return;
-  setQuickAdd(menu.classList.contains("hidden"));
-}
-
-function quickAdd(type) {
-  setQuickAdd(false);
-  app.openModal(type);
+// "+" abre la hoja en la sección donde estás.
+function quickAdd() {
+  toggleMobileMenu();
+  app.openCapture(app.captureSections[app.currentView] ? app.currentView : "receivables", { targets: true });
 }
 
 document.addEventListener("keydown", function (e) {
   if (e.key === "Escape") {
-    setQuickAdd(false);
     document.getElementById("mobile-menu")?.classList.add("hidden");
     const dd = document.getElementById("theme-dropdown");
     if (dd && !dd.classList.contains("hidden")) {
@@ -73,12 +58,6 @@ document.addEventListener("click", function (e) {
     const ch = document.getElementById("theme-chevron");
     if (ch) ch.style.transform = "";
     btn.setAttribute("aria-expanded", "false");
-  }
-
-  const quickBtn = document.getElementById("quick-add-btn");
-  const quickMenu = document.getElementById("quick-add-menu");
-  if (quickBtn && quickMenu && !quickBtn.contains(e.target) && !quickMenu.contains(e.target)) {
-    setQuickAdd(false);
   }
 
   const moreBtn = document.getElementById("mobile-more-btn");

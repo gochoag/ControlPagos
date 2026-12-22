@@ -37,7 +37,8 @@ function loadApp() {
       classList: { add() {}, remove() {}, contains() { return true; } },
       querySelector() { return panel; },
     },
-    'modal-title': { textContent: '' },
+    'modal-title': { textContent: '', classList: { add() {}, remove() {} } },
+    'modal-targets': { classList: { add() {}, remove() {} } },
     'modal-body': { innerHTML: '' },
     'modal-save-btn': { textContent: '', onclick: null },
   };
@@ -58,6 +59,7 @@ function loadApp() {
     Date,
     requestAnimationFrame(callback) { callback(); },
     setTimeout,
+    clearTimeout,
   };
   vm.runInNewContext(fs.readFileSync(appPath, 'utf8'), context);
   return { app: window.app, elements, context };
@@ -90,8 +92,7 @@ test('the quick-entry form comes before the records, so long histories do not bu
 
 test('receivable and contact forms contain no phone inputs', () => {
   const { app, elements } = loadApp();
-  app.openModal('receivables', 'Ana');
-  expect(elements['modal-body'].innerHTML).not.toContain('phone');
+  expect(app.captureFormHtml('receivables', false)).not.toContain('phone');
   app.openModal('receivable-contact', 'Ana', { isEditing: true });
   expect(elements['modal-body'].innerHTML).not.toContain('phone');
 });
@@ -173,8 +174,8 @@ test('mobile groups keep clean non-overlapping actions and refresh without a suc
   expect(apiSource).not.toContain('Datos actualizados');
   expect(appSource).toContain('window.matchMedia');
   expect(css).toContain('.group-tools .icon-btn');
-  expect(css).toContain('grid-template-areas:');
-  expect(css).toContain('"desc desc desc"');
+  expect(css).toContain('.inline-capture-box, .group-tools-more { display: none; }');
+  expect(html).toContain('onclick="quickAdd()"');
   const serviceWorker = fs.readFileSync(path.join(staticRoot, 'service-worker.js'), 'utf8');
   expect(html).toContain('/static/css/style.css"');
   expect(html).not.toContain('?v=9');
@@ -336,15 +337,14 @@ test('dashboard counts the people with a pending balance, not fixed text', () =>
 
   app.renderDashboard(container);
 
-  expect(container.innerHTML).toContain('Te deben 1 persona');
-  expect(container.innerHTML).toContain('Les debes a 2 personas');
-  expect(container.innerHTML).not.toContain('12 pendientes');
+  expect(container.innerHTML.split('>te debe<')).toHaveLength(2);
+  expect(container.innerHTML.split('>le debes<')).toHaveLength(3);
+  expect(container.innerHTML).not.toContain('title="Ana"');
 
   app.data.receivables = [];
   app.data.payables = [];
   app.renderDashboard(container);
-  expect(container.innerHTML).toContain('Nadie te debe');
-  expect(container.innerHTML).toContain('No debes nada');
+  expect(container.innerHTML).toContain('Nadie te debe y no debes nada.');
   // Un total en cero no es ni ganancia ni deuda: sin verde ni rojo.
   expect(container.innerHTML).not.toContain('text-emerald-400');
   expect(container.innerHTML).not.toContain('text-rose-400');
@@ -492,7 +492,7 @@ function loadDialogs() {
   };
   const window = { ControlPagosReportFormatter: {}, ControlPagosReceivableData: require(helperPath) };
   const context = {
-    window, console, Intl, Date, setTimeout,
+    window, console, Intl, Date, setTimeout, clearTimeout,
     document: { getElementById: (id) => elements[id] || null, addEventListener() {}, querySelectorAll() { return []; } },
     localStorage: { getItem() { return null; }, setItem() {} },
     requestAnimationFrame(callback) { callback(); },
@@ -625,4 +625,100 @@ test('dashboard telemetry ignores active memberships without a payment date when
   expect(container.innerHTML).toContain('1 activa');
   expect(container.innerHTML).toContain('Sin pagos próximos');
   expect(container.innerHTML).not.toContain('Dominio · Sin fecha');
+});
+
+function withData(app, overrides) {
+  app.data = { receivables: [], receivableContacts: [], payables: [], classes: [], memberships: [], savings: [], ...overrides };
+  return app;
+}
+
+test('dashboard names who overpaid without minus signs or lines to subtract', () => {
+  const { app } = loadApp();
+  withData(app, {
+    receivables: [{ id: 1, name: 'Casa', amount: '230' }, { id: 2, name: 'Jimmy', amount: '-180' }],
+    payables: [{ id: 3, name: 'Carlos', amount: '-15' }],
+  });
+  const container = { innerHTML: '' };
+  app.renderDashboard(container);
+  const list = container.innerHTML.slice(container.innerHTML.indexOf('Cuentas pendientes'), container.innerHTML.indexOf('dash-shoulder'));
+
+  expect(list).toContain('pagó de más');
+  expect(list).toContain('le pagaste de más');
+  expect(list).toContain('$180,00');
+  expect(list).not.toContain('-$');
+  expect(list.indexOf('Casa')).toBeLessThan(list.indexOf('Jimmy'));
+});
+
+test('dashboard shows five people per group until asked for all', () => {
+  const { app, elements } = loadApp();
+  withData(app, { receivables: Array.from({ length: 7 }, (_, i) => ({ id: i + 1, name: `P${i}`, amount: '10' })) });
+  const container = { innerHTML: '' };
+  elements['main-view'] = container;
+  app.renderDashboard(container);
+  expect(container.innerHTML.split('acc-row ')).toHaveLength(6);
+  expect(container.innerHTML).toContain('Ver las 7 personas');
+  app.toggleAllPeople();
+  expect(container.innerHTML.split('acc-row ')).toHaveLength(8);
+  expect(container.innerHTML).toContain('Ver menos');
+});
+
+test('the sign of the amount decides: debt, abono, retiro or note, with the resulting balance', () => {
+  const { app } = loadApp();
+  withData(app, {
+    receivables: [{ id: 1, name: 'Casa', amount: '230' }],
+    savings: [{ id: 2, name: 'Fondo', amount: '420' }],
+  });
+  expect(app.describeResult('receivables', 'Casa', '10')).toEqual({ text: 'Casa queda en $240,00', tone: '' });
+  expect(app.describeResult('receivables', 'Casa', '-40')).toEqual({ text: 'Abono. Casa queda en $190,00', tone: 'abono' });
+  expect(app.describeResult('savings', 'Fondo', '-20')).toEqual({ text: 'Retiro. Fondo queda en $400,00', tone: 'abono' });
+  expect(app.describeResult('receivables', 'Casa', '0').tone).toBe('note');
+  expect(app.describeResult('payables', 'Nuevo', '0').tone).toBe('');
+  expect(app.describeResult('receivables', 'Casa', '')).toEqual({ text: '', tone: '' });
+  // Al editar, el monto anterior no se cuenta dos veces.
+  expect(app.describeResult('receivables', 'Casa', '100', 230).text).toBe('Casa queda en $100,00');
+});
+
+test('the capture form asks for no movement type and keeps the "-" key on Android', () => {
+  const { app } = loadApp();
+  for (const type of ['receivables', 'payables', 'classes', 'savings']) {
+    const html = app.captureFormHtml(type, false);
+    expect(html).toContain('type="number"');
+    expect(html).not.toContain('inputmode');
+    expect(html).not.toContain('type="radio"');
+    expect(html.includes('id="cap-note"')).toBe(type === 'receivables' || type === 'savings');
+    expect(html).not.toContain('id="cap-remove"');
+  }
+  expect(app.captureFormHtml('receivables', true)).toContain('id="cap-remove"');
+});
+
+test('saving from the form stores the signed amount and reports the new balance', () => {
+  const { app, elements } = loadApp();
+  withData(app, { receivables: [{ id: 1, name: 'Casa', amount: '230' }] });
+  const toasts = [];
+  Object.assign(app, { saveData() {}, closeModal() {}, navigate() {}, showToast: (msg) => toasts.push(msg), editingIndex: null });
+  elements['input-name'] = { value: 'Casa' };
+  elements['input-amount'] = { value: '-40' };
+  elements['input-desc'] = { value: 'Efectivo' };
+  app.saveItem('receivables');
+  expect(app.data.receivables[1]).toMatchObject({ name: 'Casa', amount: '-40', isNote: false });
+  elements['input-amount'].value = '';
+  app.saveItem('receivables');
+  expect(app.data.receivables[2].isNote).toBe(true);
+  expect(toasts).toEqual(['Casa queda en $190,00', 'Nota guardada en Casa']);
+});
+
+test('memberships are listed by payment date, inactive ones last', () => {
+  const { app } = loadApp();
+  withData(app, { memberships: [
+    { id: 1, name: 'Inactiva', cost: '1', nextPayment: '2020-01-01', active: false },
+    { id: 2, name: 'SinFecha', cost: '1', nextPayment: '', active: true },
+    { id: 3, name: 'Tarde', cost: '1', nextPayment: '2099-05-01', active: true },
+    { id: 4, name: 'Pronto', cost: '1', nextPayment: '2099-01-01', active: true },
+  ] });
+  const container = { innerHTML: '' };
+  app.renderMemberships(container);
+  const names = [...container.innerHTML.matchAll(/class="mem-name">([^<]+)</g)].map((m) => m[1]);
+  expect(names).toEqual(['Pronto', 'Tarde', 'SinFecha', 'Inactiva']);
+  // Cada tarjeta edita su propio registro aunque el orden cambie.
+  expect(container.innerHTML.slice(container.innerHTML.indexOf('Pronto'))).toContain("app.editItem('memberships', 3)");
 });
