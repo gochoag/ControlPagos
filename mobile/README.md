@@ -6,16 +6,15 @@ Incluye desbloqueo con huella/PIN, almacenamiento cifrado con Android Keystore y
 
 ## Actualización obligatoria
 
-Al abrir, la app consulta `GET /api/app/version`. Si su `versionCode` es menor que `minBuild`, muestra una pantalla que obliga a descargar el APK nuevo desde GitHub Releases.
+Al abrir, la app consulta `GET /api/app/version`. Si su `versionCode` es menor que `minBuild`, muestra una pantalla obligatoria que descarga el APK nuevo de GitHub Releases y abre el instalador de Android, sin salir de la app. Los APK anteriores al 3 no traen el instalador (`AppUpdatePlugin`): descargan con el navegador.
 
 Cuando un cambio nativo exige un APK nuevo, en el **mismo PR**:
 
-1. Sube `versionCode` (y `versionName`) en `android/app/build.gradle`.
+1. Sube `versionCode` (entero, lo compara Android) y `versionName` (`X.Y.Z`, da nombre al release) en `android/app/build.gradle`.
 2. Iguala `MIN_APP_BUILD` en `controlpagos/config.py` a ese `versionCode`.
-3. **Antes del merge**, crea el tag `app-v<versionCode>` sobre el último commit del PR y súbelo (GitHub Desktop: *History* → clic derecho en el commit → *Create Tag…* → *Push*). El workflow `apk.yml` lo compila, lo firma y lo adjunta al release `latest`.
-4. Cuando el release esté publicado, haz el merge.
+3. Haz el merge. No hay que crear tags: el CI compila y firma el APK, publica el release `app-vX.Y.Z` y **después** despliega el servidor que lo exige.
 
-Si haces el merge primero, el bloqueo aparece en cuanto se despliega, pero el botón todavía descarga el APK viejo y la app sigue bloqueada después de instalarlo.
+En el PR, el CI comprueba que el APK compila y falla si cambió la parte nativa sin subir la versión.
 
 Si el cambio nativo es opcional (no rompe la app vieja), no subas `MIN_APP_BUILD`.
 

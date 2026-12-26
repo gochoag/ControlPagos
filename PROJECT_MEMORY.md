@@ -12,7 +12,20 @@ Bitácora para ponerse al día rápido: qué se hizo y qué se decidió, por fec
 - **Vigilancia:** monitor de Uptime Kuma (HTTP con palabra clave `ok` en `/health`, aviso por Telegram). HSTS activo en Cloudflare: 6 meses, con subdominios, sin preload.
 - **Pendiente:**
   1. Apagar PythonAnywhere.
-  2. Subir los cambios locales pendientes: `.gitignore` con `*.pem`/`*.key`/`*.crt`, cabeceras duplicadas eliminadas, el orden tag → merge del APK y esta bitácora.
+  2. Subir los cambios locales pendientes: `.gitignore` con `*.pem`/`*.key`/`*.crt`, cabeceras duplicadas eliminadas y esta bitácora.
+  3. Hacer el merge de P005 (publica `app-v3.0.0`) e instalarla una última vez desde el navegador.
+
+---
+
+## 2026-12-25 — P005 Actualizar la app sin salir de ella (aprobado y aplicado)
+
+- **Qué falló:** se desplegó `MIN_APP_BUILD = 3` sin subir a mano el tag `app-v3`. La app 2 quedó bloqueada y su botón descargaba otra vez la 2. El workflow no estaba roto: dependía de un paso manual.
+- **CI:** `apk.yml` ya no se dispara con tags. `deploy.yml` lo llama en cada PR y en cada push a `main`, **antes** de desplegar. Si sube la versión, compila (y en `main` publica el release); si cambia la parte nativa sin subirla, falla.
+- **Tags `app-vX.Y.Z`** (decisión del usuario): salen de `versionName` y los crea el CI. `versionCode` sigue siendo un entero porque lo exige Android.
+- **Instalador nativo:** `AppUpdatePlugin.java` abre el instalador de Android con el APK descargado y rechaza los de otra app. La descarga usa `Filesystem.downloadFile`, ya instalado (obsoleto desde la 7.1; si desaparece, pasar a `@capacitor/file-transfer`). Entra en la versión 3.0.0, que nunca llegó a publicarse.
+- **Pantalla (P005,** `design/2026-12-25-P005-actualizacion-app/`**):** `showUpdateRequired` en `native-bridge.js` y `.update-*` en `source.css`. Usa la placa del login; el botón se llena con el avance. Si se cancela en Android, «Instalar» no vuelve a descargar. Los APK sin `AppUpdate` conservan la descarga por navegador.
+- Probado en MuMuPlayer con el código final: descarga real desde GitHub, rechazo de un APK ajeno, corte de red a medias, reintento, cancelar y reabrir sin descargar, y paso de la build 3 a la 4. **Sin probar:** el permiso «instalar apps desconocidas» (MuMu no lo pide) y el workflow en GitHub. MuMu trae WebView 110, sin `color-mix()`: allí toda la app se ve sin bordes.
+- Plugins Impeccable y `frontend-design` activados en `.claude/settings.local.json`; se cargan al abrir una sesión nueva.
 
 ---
 
@@ -22,7 +35,7 @@ Bitácora para ponerse al día rápido: qué se hizo y qué se decidió, por fec
 - **Copiar texto (Android):** algunos WebView rechazan `navigator.clipboard` (`NotAllowedError`); `writeClipboardText` usa entonces `execCommand('copy')`.
 - **Compartir:** el recibo ya no lleva el texto «Copia de seguridad de ControlPagos», sino persona y total como pie; cancelar el menú no muestra error. Las imágenes salen por `ReceiptImagePlugin` como `image/png`: el plugin Share envía varios archivos como `*/*`.
 - **Botón Atrás:** hace lo mismo que Esc: cierra el diálogo o el menú abierto antes de cambiar de página.
-- **Requiere APK nuevo:** `versionCode 3` y `MIN_APP_BUILD = 3`. El tag `app-v3` se sube **antes del merge**.
+- **Requiere APK nuevo:** `versionCode 3` y `MIN_APP_BUILD = 3`. El tag `app-v3` no se subió: ver la entrada siguiente (P005).
 - Probado en MuMuPlayer (Android 15) con una app receptora propia: copiar y compartir, con una y dos imágenes. Sin probar: WhatsApp real. Atrás falló en una sesión y no se pudo repetir.
 - **P004** (`design/2026-12-25-P004-estado-de-cuenta/`): el detalle anterior ocupaba demasiado en el chat. Ahora es una línea por movimiento, `dd/mm | monto | descripción`, y la imagen usa el mismo diseño (el usuario no quiere dos diseños: confunde a los clientes). Ambos salen de `buildStatement` en `reportFormatter.js`.
   - Los historiales largos se parten en imágenes de hasta 900 × 1350 px (15 movimientos = 1, 30 = 2, 60 = 4) y se copian una a una.

@@ -1887,6 +1887,7 @@
 
   // src/native-bridge.js
   var ReceiptImage = registerPlugin("ReceiptImage");
+  var AppUpdate = registerPlugin("AppUpdate");
   var isNativeAndroid = () => Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
   window.NativeApp = {
     isNativeAndroid,
@@ -1953,23 +1954,78 @@
       return 0;
     }
   }
+  async function downloadUpdate(url, onProgress) {
+    const listener = await Filesystem.addListener("progress", onProgress);
+    try {
+      const { path } = await Filesystem.downloadFile({
+        url,
+        path: "controlpagos.apk",
+        directory: Directory.Cache,
+        progress: true,
+        connectTimeout: 15e3,
+        readTimeout: 3e4
+      });
+      return path;
+    } finally {
+      listener.remove();
+    }
+  }
   function showUpdateRequired(downloadUrl) {
-    const overlay = document.createElement("div");
-    overlay.setAttribute("role", "alertdialog");
-    overlay.setAttribute("aria-modal", "true");
-    overlay.setAttribute("aria-labelledby", "update-title");
-    overlay.style.cssText = "position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:24px;background:#0b0f19;color:#e5e7eb;font-family:system-ui,sans-serif;text-align:center";
-    overlay.innerHTML = `
-    <div style="max-width:360px">
-      <h1 id="update-title" style="font-size:1.4rem;margin:0 0 12px">Actualiza ControlPagos</h1>
-      <p style="margin:0 0 24px;line-height:1.5">Hay una versi\xF3n nueva de la app. Desc\xE1rgala e inst\xE1lala para seguir us\xE1ndola; tus datos est\xE1n en el servidor y no se pierden.</p>
-      <button type="button" style="width:100%;padding:14px;border:0;border-radius:12px;background:#10b981;color:#fff;font-size:1rem;font-weight:600">Descargar actualizaci\xF3n</button>
+    const canInstall = Capacitor.isPluginAvailable("AppUpdate");
+    const screen = document.createElement("section");
+    screen.className = "update-screen";
+    screen.tabIndex = -1;
+    screen.setAttribute("role", "alertdialog");
+    screen.setAttribute("aria-modal", "true");
+    screen.setAttribute("aria-labelledby", "update-title");
+    screen.setAttribute("aria-describedby", "update-text");
+    screen.innerHTML = `
+    <div class="auth-plate">
+      <div class="auth-band"><h1 id="update-title" class="auth-band-title"><i class="fa-solid fa-wallet amt-accent" aria-hidden="true"></i>Hay una versi\xF3n nueva</h1></div>
+      <div class="auth-body">
+        <p id="update-text" class="update-text" role="status"></p>
+        <button type="button" class="btn-primary update-btn"><span></span></button>
+      </div>
     </div>`;
-    overlay.querySelector("button").addEventListener("click", () => {
-      window.location.href = downloadUrl;
-    });
-    document.body.appendChild(overlay);
-    overlay.querySelector("button").focus();
+    const text = screen.querySelector("#update-text");
+    const button = screen.querySelector("button");
+    const label = button.firstElementChild;
+    let apk = null;
+    function show(message, action, { busy = false, error = false } = {}) {
+      text.textContent = message;
+      text.classList.toggle("is-error", error);
+      label.textContent = action;
+      button.setAttribute("aria-disabled", busy);
+    }
+    function showProgress({ bytes, contentLength }) {
+      const mb = (value) => (value / 1048576).toFixed(1).replace(".", ",");
+      button.style.setProperty("--progress", contentLength ? bytes / contentLength : 0);
+      label.textContent = contentLength ? `Descargando ${mb(bytes)} de ${mb(contentLength)} MB` : `Descargando ${mb(bytes)} MB`;
+    }
+    async function update() {
+      if (button.getAttribute("aria-disabled") === "true") return;
+      if (!canInstall) {
+        window.location.href = downloadUrl;
+        return;
+      }
+      try {
+        if (!apk) {
+          button.style.setProperty("--progress", 0);
+          show("Descargando la versi\xF3n nueva. No cierres la app.", "Descargando\u2026", { busy: true });
+          apk = await downloadUpdate(downloadUrl, showProgress);
+        }
+        show("Descarga lista. Confirma la instalaci\xF3n cuando Android lo pregunte. Si pide permiso para instalar apps, act\xEDvalo y vuelve aqu\xED.", "Instalar");
+        await AppUpdate.install({ path: apk });
+      } catch {
+        apk = null;
+        show("No se pudo descargar la versi\xF3n nueva. Revisa tu conexi\xF3n e int\xE9ntalo otra vez.", "Reintentar", { error: true });
+      }
+    }
+    if (canInstall) show("Inst\xE1lala para seguir usando ControlPagos. Tus datos no se tocan: est\xE1n en el servidor.", "Actualizar");
+    else show("Esta vez se descarga con el navegador: al terminar, abre el archivo para instalarlo. Las pr\xF3ximas se instalar\xE1n desde aqu\xED.", "Descargar");
+    button.addEventListener("click", update);
+    document.body.appendChild(screen);
+    screen.focus();
   }
   async function checkForRequiredUpdate() {
     if (!isNativeAndroid()) return;
