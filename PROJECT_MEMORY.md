@@ -16,6 +16,20 @@ Bitácora para ponerse al día rápido: qué se hizo y qué se decidió, por fec
 
 ---
 
+## 2026-12-25 — P004 Estado de cuenta (aprobado y aplicado) y copiar/compartir en Android (corregido)
+
+- **Copiar imagen (Android):** abría el menú de compartir porque el código lo hacía a propósito. Ahora copia de verdad con un plugin nativo propio (`ReceiptImagePlugin.java`). Si falla, avisa; nunca abre compartir.
+- **Copiar texto (Android):** algunos WebView rechazan `navigator.clipboard` (`NotAllowedError`); `writeClipboardText` usa entonces `execCommand('copy')`.
+- **Compartir:** el recibo ya no lleva el texto «Copia de seguridad de ControlPagos», sino persona y total como pie; cancelar el menú no muestra error. Las imágenes salen por `ReceiptImagePlugin` como `image/png`: el plugin Share envía varios archivos como `*/*`.
+- **Botón Atrás:** hace lo mismo que Esc: cierra el diálogo o el menú abierto antes de cambiar de página.
+- **Requiere APK nuevo:** `versionCode 3` y `MIN_APP_BUILD = 3`. El tag `app-v3` se sube **antes del merge**.
+- Probado en MuMuPlayer (Android 15) con una app receptora propia: copiar y compartir, con una y dos imágenes. Sin probar: WhatsApp real. Atrás falló en una sesión y no se pudo repetir.
+- **P004** (`design/2026-12-25-P004-estado-de-cuenta/`): el detalle anterior ocupaba demasiado en el chat. Ahora es una línea por movimiento, `dd/mm | monto | descripción`, y la imagen usa el mismo diseño (el usuario no quiere dos diseños: confunde a los clientes). Ambos salen de `buildStatement` en `reportFormatter.js`.
+  - Los historiales largos se parten en imágenes de hasta 900 × 1350 px (15 movimientos = 1, 30 = 2, 60 = 4) y se copian una a una.
+  - El año solo aparece si no es el actual; «SALDO A FAVOR» si pagó de más; «TOTAL AHORRADO» en ahorros.
+
+---
+
 ## 2026-12-22 — P003 Registro rápido (aprobado y aplicado)
 
 - La primera versión se rechazó: priorizaba PC y no se usó Impeccable. Reglas nuevas en `CLAUDE.md` / `AGENTS.md`: id y fecha por propuesta, dos servidores (PC y varias pantallas) que no se apagan hasta la aprobación, y PC y Android con el mismo peso.

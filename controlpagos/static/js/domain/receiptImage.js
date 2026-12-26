@@ -5,218 +5,180 @@
     root.ControlPagosReceiptImage = factory(root.ControlPagosReportFormatter);
   }
 })(typeof globalThis !== "undefined" ? globalThis : this, function (formatter) {
+  // Hasta 900 × 1350 px por imagen: WhatsApp reduce las fotos de más de unos 1600 px.
+  const WIDTH = 400, MAX_HEIGHT = 600, SCALE = 2.25;
+  const PAD = 22, INNER = WIDTH - PAD * 2, LINE = 18, GAP = 7, BAR = 17, BOTTOM = 14;
+  const INK = "#111827", SOFT = "#4b5563", NEGATIVE = "#b42336";
+  const font = (weight, size) => `${weight} ${size}px "Segoe UI Variable", "Segoe UI", Roboto, system-ui, sans-serif`;
+  const BODY = font(400, 14), BOLD = font(700, 14), HEAD = font(700, 17);
+
   function wrapTextLines(ctx, text, maxWidth) {
-    const words = String(text || "").split(/\s+/).filter(Boolean);
-    if (!words.length) return ["Sin detalle"];
     const lines = [];
-    let current = words[0];
-    for (let i = 1; i < words.length; i += 1) {
-      const candidate = `${current} ${words[i]}`;
+    let current = "";
+    for (const word of text.split(" ")) {
+      const candidate = current ? `${current} ${word}` : word;
       if (ctx.measureText(candidate).width <= maxWidth) {
         current = candidate;
-      } else {
-        lines.push(current);
-        current = words[i];
+        continue;
+      }
+      if (current) lines.push(current);
+      current = "";
+      // Un enlace o código sin espacios se parte por letras para que no se salga.
+      for (const char of word) {
+        if (current && ctx.measureText(current + char).width > maxWidth) {
+          lines.push(current);
+          current = "";
+        }
+        current += char;
       }
     }
-    lines.push(current);
-    return lines;
+    return [...lines, current];
   }
 
-  // Recibo PNG sobre fondo blanco puro (#FFFFFF) de alto contraste:
-  // Persona + TOTAL PENDIENTE arriba, lista cronológica única con salto de línea
-  // completo para descripciones largas, y abonos negativos en rojo accesible.
-  function renderReceiptCanvas(canvas, name, type, items, options) {
-    if (!canvas) return null;
-    const locale = (options && options.locale) || "es-EC";
-    const valid = (items || [])
-      .filter((item) => !item.isNote)
-      .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
-    if (!valid.length) return null;
+  // El mismo estado de cuenta que se envía como texto, repartido en imágenes legibles en el celular.
+  function buildReceiptPages(name, type, items) {
+    const statement = formatter.buildStatement(name, type, items);
+    if (!statement.rows.length) return [];
 
-    const isClasses = type === "classes";
-    const total = valid.reduce((sum, item) => sum + Number(isClasses ? item.hours : item.amount || 0), 0);
-    const totalStr = isClasses ? formatter.formatHours(total) : formatter.formatMoney(total);
-
-    const scale = 2;
-    const width = 460;
-    const padX = 32;
-    const contentW = width - padX * 2;
-
-    const measureCanvas = document.createElement("canvas");
-    const mctx = measureCanvas.getContext("2d");
-    mctx.font = "400 13.5px 'Segoe UI', system-ui, sans-serif";
-
-    const prepared = valid.map((item) => {
-      const desc = String(item.desc || "").trim() || "Sin detalle";
-      return { item, wrapped: wrapTextLines(mctx, desc, contentW - 10) };
+    const measure = document.createElement("canvas").getContext("2d");
+    const widest = (style, key) => {
+      measure.font = style;
+      return Math.max(...statement.rows.map((row) => measure.measureText(row[key]).width));
+    };
+    const dateWidth = widest(BODY, "date");
+    const amountRight = PAD + dateWidth + BAR + widest(BOLD, "amount");
+    const descX = amountRight + BAR;
+    measure.font = BODY;
+    const rows = statement.rows.map((row) => {
+      const lines = wrapTextLines(measure, row.desc, WIDTH - PAD - descX);
+      return { ...row, lines, height: lines.length * LINE + GAP };
     });
+    measure.font = HEAD;
+    const head = [...wrapTextLines(measure, statement.person, INNER), ...wrapTextLines(measure, statement.total, INNER)];
+    const top = 20 + head.length * 23 + 50;
 
-    let rowsHeight = 0;
-    prepared.forEach(({ wrapped }) => {
-      rowsHeight += 24 + wrapped.length * 19 + 18;
-    });
-
-    const height = 192 + Math.max(40, rowsHeight) + 54;
-    canvas.width = width * scale;
-    canvas.height = height * scale;
-
-    const ctx = canvas.getContext("2d");
-    ctx.scale(scale, scale);
-
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, width, height);
-
-    const xL = padX;
-    const xR = width - padX;
-    let y = 38;
-
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#4b5563";
-    ctx.font = "500 12.5px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText("Persona", xL, y);
-
-    ctx.textAlign = "right";
-    ctx.fillText(formatter.formatDate(new Date().toISOString(), locale), xR, y);
-
-    y += 28;
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#111827";
-    ctx.font = "700 22px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText(String(name || ""), xL, y);
-
-    y += 18;
-    ctx.strokeStyle = "#e5e7eb";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(xL, y);
-    ctx.lineTo(xR, y);
-    ctx.stroke();
-
-    y += 26;
-    ctx.fillStyle = "#4b5563";
-    ctx.font = "600 12.5px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText("TOTAL PENDIENTE", xL, y);
-
-    ctx.textAlign = "right";
-    ctx.fillStyle = total < -0.005 ? "#b42336" : "#111827";
-    ctx.font = "700 24px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText(totalStr, xR, y + 4);
-
-    y += 22;
-    ctx.strokeStyle = "#111827";
-    ctx.lineWidth = 1.25;
-    ctx.beginPath();
-    ctx.moveTo(xL, y);
-    ctx.lineTo(xR, y);
-    ctx.stroke();
-
-    y += 28;
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#374151";
-    ctx.font = "700 13px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText("Detalle", xL, y);
-
-    y += 22;
-    prepared.forEach(({ item, wrapped }, idx) => {
-      const raw = Number(isClasses ? item.hours : item.amount || 0);
-      const isNeg = raw < 0;
-      const valTxt = isClasses ? formatter.formatHours(raw) : formatter.formatMoney(raw);
-
-      ctx.textAlign = "left";
-      ctx.fillStyle = "#4b5563";
-      ctx.font = "600 12.5px 'Segoe UI', system-ui, sans-serif";
-      ctx.fillText(formatter.formatDate(item.date, locale), xL, y);
-
-      ctx.textAlign = "right";
-      ctx.fillStyle = isNeg ? "#b42336" : "#111827";
-      ctx.font = "700 14.5px 'Segoe UI', system-ui, sans-serif";
-      ctx.fillText(valTxt, xR, y);
-
-      y += 20;
-      ctx.textAlign = "left";
-      ctx.fillStyle = "#1f2937";
-      ctx.font = "400 13.5px 'Segoe UI', system-ui, sans-serif";
-      wrapped.forEach((line) => {
-        ctx.fillText(line, xL, y);
-        y += 19;
+    const paginate = (maxHeight) => {
+      const pages = [[]];
+      let y = top;
+      rows.forEach((row) => {
+        if (y + row.height > maxHeight - BOTTOM && pages[pages.length - 1].length) {
+          pages.push([]);
+          y = top;
+        }
+        y += row.height;
+        pages[pages.length - 1].push(row);
       });
+      return pages;
+    };
+    // Reparte parejo: evita una última imagen con un solo movimiento.
+    let pages = paginate(MAX_HEIGHT);
+    for (let cap = MAX_HEIGHT - 10; pages.length > 1 && cap > top + 60; cap -= 10) {
+      const tighter = paginate(cap);
+      if (tighter.length > pages.length) break;
+      pages = tighter;
+    }
+    const height = Math.ceil(top + BOTTOM + Math.max(...pages.map((page) => page.reduce((sum, row) => sum + row.height, 0))));
 
-      if (idx < prepared.length - 1) {
-        ctx.strokeStyle = "#eceff2";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(xL, y - 5);
-        ctx.lineTo(xR, y - 5);
-        ctx.stroke();
-      }
-      y += 18;
+    return pages.map((page, index) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = WIDTH * SCALE;
+      canvas.height = Math.round(height * SCALE);
+      const ctx = canvas.getContext("2d");
+      const draw = (text, x, y, style, color, align = "left") => {
+        ctx.font = style;
+        ctx.fillStyle = color;
+        ctx.textAlign = align;
+        ctx.fillText(text, x, y);
+      };
+      ctx.scale(SCALE, SCALE);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, WIDTH, height);
+
+      head.forEach((line, i) => draw(line, PAD, 38 + i * 23, HEAD, INK));
+      ctx.fillStyle = INK;
+      ctx.fillRect(PAD, top - 43, INNER, 1.25);
+      draw("Detalle:", PAD, top - 19, BOLD, INK);
+      if (pages.length > 1) draw(`${index + 1} de ${pages.length}`, WIDTH - PAD, top - 19, BODY, SOFT, "right");
+
+      let y = top + 13;
+      page.forEach((row) => {
+        draw(row.date, PAD, y, BODY, INK);
+        draw("|", PAD + dateWidth + BAR / 2, y, BODY, SOFT, "center");
+        draw(row.amount, amountRight, y, BOLD, row.value < 0 ? NEGATIVE : INK, "right");
+        draw("|", amountRight + BAR / 2, y, BODY, SOFT, "center");
+        row.lines.forEach((line, i) => draw(line, descX, y + i * LINE, BODY, INK));
+        y += row.height;
+      });
+      return canvas;
     });
-
-    ctx.strokeStyle = "#e5e7eb";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(xL, height - 38);
-    ctx.lineTo(xR, height - 38);
-    ctx.stroke();
-
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#6b7280";
-    ctx.font = "500 11.5px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText("Generado por ControlPagos", xL, height - 18);
-
-    return canvas;
   }
 
-  function receiptFilename(name) {
+  // number: posición de la imagen cuando el recibo tiene varias.
+  function receiptFilename(name, number) {
     const slug = String(name || "recibo")
       .toLowerCase()
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "") || "recibo";
-    return `recibo-${slug}.png`;
+    return `recibo-${slug}${number ? `-${number}` : ""}.png`;
   }
 
-  async function shareOrDownloadCanvas(canvas, name) {
-    const filename = receiptFilename(name);
-    const dataUrl = canvas.toDataURL("image/png");
-    if (window.NativeApp && typeof window.NativeApp.isNativeAndroid === "function" && window.NativeApp.isNativeAndroid()) {
-      const base64 = dataUrl.split(",", 2)[1];
-      await window.NativeApp.saveAndShareFile(filename, base64);
+  const isNativeAndroid = () => window.NativeApp?.isNativeAndroid?.() === true;
+  const toBase64 = (canvas) => canvas.toDataURL("image/png").split(",", 2)[1];
+  const toBlob = (canvas) => new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("No se pudo generar la imagen"))), "image/png");
+  });
+
+  // Con el dedo se comparte; con mouse se descarga.
+  function canShareImages() {
+    if (isNativeAndroid()) return true;
+    if (!navigator.canShare || !window.matchMedia("(pointer: coarse)").matches) return false;
+    return navigator.canShare({ files: [new File(["x"], "recibo.png", { type: "image/png" })] });
+  }
+
+  async function shareOrDownloadPages(pages, name, text) {
+    const filenames = pages.map((_, i) => receiptFilename(name, pages.length > 1 && i + 1));
+    if (isNativeAndroid()) {
+      const images = pages.map((canvas, i) => ({ filename: filenames[i], data: toBase64(canvas) }));
+      await window.NativeApp.shareImages(images, { text, dialogTitle: "Compartir recibo" });
       return "shared";
     }
-    const link = document.createElement("a");
-    link.download = filename;
-    link.href = dataUrl;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+    if (canShareImages()) {
+      const files = await Promise.all(pages.map(async (canvas, i) => new File([await toBlob(canvas)], filenames[i], { type: "image/png" })));
+      try {
+        await navigator.share({ files, text });
+      } catch (err) {
+        if (err.name !== "AbortError") throw err; // cerró el menú de compartir
+      }
+      return "shared";
+    }
+    pages.forEach((canvas, i) => {
+      const link = document.createElement("a");
+      link.download = filenames[i];
+      link.href = canvas.toDataURL("image/png");
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    });
     return "downloaded";
   }
 
-  async function copyCanvasImage(canvas, name) {
-    if (window.NativeApp && typeof window.NativeApp.isNativeAndroid === "function" && window.NativeApp.isNativeAndroid()) {
-      return shareOrDownloadCanvas(canvas, name);
+  // Solo copia: si no se puede, falla. Compartir o descargar es el otro botón.
+  async function copyCanvasImage(canvas, name, number) {
+    if (isNativeAndroid()) {
+      await window.NativeApp.copyImage(receiptFilename(name, number), toBase64(canvas));
+      return;
     }
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-    if (!blob) throw new Error("No se pudo generar la imagen");
-    if (navigator.clipboard && typeof window.ClipboardItem === "function") {
-      try {
-        await navigator.clipboard.write([new window.ClipboardItem({ "image/png": blob })]);
-        return "copied";
-      } catch (_) {
-        // Fallback a descarga PNG si el navegador restringe imágenes en portapapeles.
-      }
-    }
-    return shareOrDownloadCanvas(canvas, name);
+    // Safari exige pedir el portapapeles en el mismo toque, por eso recibe la promesa.
+    await navigator.clipboard.write([new window.ClipboardItem({ "image/png": toBlob(canvas) })]);
   }
 
   return {
+    buildReceiptPages,
+    canShareImages,
     copyCanvasImage,
     receiptFilename,
-    renderReceiptCanvas,
-    shareOrDownloadCanvas,
-    wrapTextLines,
+    shareOrDownloadPages,
   };
 });

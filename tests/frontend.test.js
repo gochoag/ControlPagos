@@ -383,20 +383,85 @@ test('money and hours formatting uses dot for thousands and comma for decimals',
   expect(formatter.formatHours(-1)).toBe('-1 h');
 });
 
-test('WhatsApp report puts Persona and TOTAL PENDIENTE on top in a single chronological list', () => {
+test('WhatsApp report has one line per movement under Persona and TOTAL PENDIENTE', () => {
   const formatter = require(path.join(staticRoot, 'js', 'domain', 'reportFormatter.js'));
-  const text = formatter.buildGroupReportMessage('Mateo Vega', 'receivables', [
-    { amount: '-40', desc: 'Abono transferencia', date: '2026-11-26T10:00:00Z', isNote: false },
-    { amount: '1120', desc: 'Préstamo matrícula universitaria con descripción larga', date: '2026-11-13T10:00:00Z', isNote: false },
-    { amount: '', desc: 'Nota interna', date: '2026-11-27T10:00:00Z', isNote: true },
+  const year = new Date().getFullYear();
+  const text = formatter.buildGroupReportMessage('Casa', 'receivables', [
+    { amount: '-4.5', desc: 'Abono', date: `${year}-08-16T15:00:00Z`, isNote: false },
+    { amount: '307.6', desc: 'Almuerzo\n  familiar', date: `${year}-08-15T15:00:00Z`, isNote: false },
+    { amount: '', desc: 'Nota interna', date: `${year}-08-17T15:00:00Z`, isNote: true },
   ]);
-  expect(text).toContain('*Persona: Mateo Vega*');
-  expect(text).toContain('*TOTAL PENDIENTE: $1.080,00*');
-  expect(text.indexOf('*TOTAL PENDIENTE:')).toBeLessThan(text.indexOf('*Detalle:*'));
-  expect(text.indexOf('$1.120,00')).toBeLessThan(text.indexOf('-$40,00'));
-  expect(text).not.toContain('Nota interna');
-  expect(text).not.toContain('|');
+  expect(text.split('\n')).toEqual([
+    '*Persona: Casa*',
+    '*TOTAL PENDIENTE: $303,10*',
+    '──────────────────',
+    '*Detalle:*',
+    '15/08 | *$307,60* | Almuerzo familiar',
+    '16/08 | *-$4,50* | Abono',
+  ]);
+  expect(formatter.buildGroupReportMessage('Casa', 'receivables', [{ isNote: true, desc: 'Nota' }])).toBe('');
 });
+
+test('the statement names what the total means and shows the year only when it is not the current one', () => {
+  const { buildStatement } = require(path.join(staticRoot, 'js', 'domain', 'reportFormatter.js'));
+  const lastYear = new Date().getFullYear() - 1;
+  const total = (type, item) => buildStatement('Ana', type, [item]).total;
+  expect(total('receivables', { amount: '-180' })).toBe('SALDO A FAVOR: $180,00');
+  expect(total('savings', { amount: '420' })).toBe('TOTAL AHORRADO: $420,00');
+  expect(total('savings', { amount: '-20' })).toBe('TOTAL AHORRADO: -$20,00');
+  expect(total('classes', { hours: '1.5' })).toBe('TOTAL PENDIENTE: 1,5 h');
+  const [old, undated] = ['', `${lastYear}-11-19T15:00:00Z`].map((date) => ({ amount: '1', date })).reverse();
+  expect(buildStatement('Ana', 'receivables', [old]).rows[0].date).toBe(`19/11/${String(lastYear).slice(2)}`);
+  expect(buildStatement('Ana', 'receivables', [undated]).rows[0]).toMatchObject({ date: 'Sin fecha', desc: 'Sin detalle' });
+});
+
+// Lienzo falso: cada letra mide 7 px y se anota lo que se escribe.
+async function withCanvas(run) {
+  const previous = globalThis.document;
+  globalThis.document = {
+    createElement: () => {
+      const texts = [];
+      const ctx = {
+        measureText: (text) => ({ width: text.length * 7 }),
+        fillText: (text, x, y) => texts.push({ text, x, y, align: ctx.textAlign }),
+        fillRect() {}, scale() {},
+      };
+      return { texts, getContext: () => ctx, toDataURL: () => 'data:image/png;base64,QUJD' };
+    },
+  };
+  try {
+    return await run(require(path.join(staticRoot, 'js', 'domain', 'receiptImage.js')));
+  } finally {
+    globalThis.document = previous;
+  }
+}
+
+test('the receipt image says the same as the text and splits long histories into readable pages', () => withCanvas(({ buildReceiptPages }) => {
+  const items = (count, desc = (i) => `Consumo ${i}`) => Array.from({ length: count }, (_, i) => ({ amount: '4.5', desc: desc(i), date: '2020-08-15T15:00:00Z' }));
+  const words = (page) => page.texts.map(({ text }) => text);
+
+  const [single, ...none] = buildReceiptPages('Casa', 'receivables', items(4));
+  expect(none).toEqual([]);
+  expect(words(single).slice(0, 6)).toEqual(['Persona: Casa', 'TOTAL PENDIENTE: $18,00', 'Detalle:', '15/08/20', '|', '$4,50']);
+
+  const pages = buildReceiptPages('Casa', 'receivables', items(60));
+  expect(pages.length).toBeGreaterThan(1);
+  expect(pages.flatMap(words).filter((text) => text.startsWith('Consumo'))).toEqual(items(60).map(({ desc }) => desc));
+  pages.forEach((page, i) => {
+    expect(page.height).toBeLessThanOrEqual(1350);
+    expect(words(page)).toContain(`${i + 1} de ${pages.length}`);
+    expect(words(page)).toContain('TOTAL PENDIENTE: $270,00');
+    expect(words(page).filter((text) => text.startsWith('Consumo')).length).toBeGreaterThan(5);
+  });
+
+  // Un enlace sin espacios no se sale ni pierde letras.
+  const link = 'https://ejemplo.com/'.repeat(6);
+  const [page] = buildReceiptPages('Casa', 'receivables', items(1, () => link));
+  const lines = page.texts.slice(7);
+  expect(lines.map(({ text }) => text).join('')).toBe(link);
+  lines.forEach(({ text, x }) => expect(x + text.length * 7).toBeLessThanOrEqual(400 - 22));
+  expect(buildReceiptPages('Casa', 'receivables', [{ isNote: true }])).toEqual([]);
+}));
 
 test('client lists render negative abonos in red, strict number inputs, and non-trash semantic icons', () => {
   const { app } = loadApp();
@@ -721,4 +786,119 @@ test('memberships are listed by payment date, inactive ones last', () => {
   expect(names).toEqual(['Pronto', 'Tarde', 'SinFecha', 'Inactiva']);
   // Cada tarjeta edita su propio registro aunque el orden cambie.
   expect(container.innerHTML.slice(container.innerHTML.indexOf('Pronto'))).toContain("app.editItem('memberships', 3)");
+});
+
+function loadBridge({ share = async () => {} } = {}) {
+  const source = fs.readFileSync(path.join(projectRoot, 'mobile', 'src', 'native-bridge.js'), 'utf8').replace(/^import .*$/gm, '');
+  const calls = { shared: [], sharedImages: [], copied: [], back: null, historyBack: 0 };
+  const window = { history: { back() { calls.historyBack += 1; } }, location: {} };
+  const document = { readyState: 'loading', addEventListener() {}, dispatchEvent: () => true };
+  const fakes = {
+    window, document,
+    KeyboardEvent: class { constructor(type, init) { Object.assign(this, { type }, init); } },
+    App: { addListener(name, handler) { if (name === 'backButton') calls.back = handler; } },
+    Capacitor: { isNativePlatform: () => true, getPlatform: () => 'android' },
+    registerPlugin: () => ({
+      copy: async (options) => { calls.copied.push(options); },
+      share: async (options) => { calls.sharedImages.push(options); },
+    }),
+    BiometricAuth: {}, SecureStorage: {}, Directory: { Cache: 'CACHE' },
+    Filesystem: { writeFile: async ({ path: file }) => ({ uri: `file:///cache/${file}` }) },
+    Share: { share: async (options) => { calls.shared.push(options); return share(options); } },
+  };
+  new Function(...Object.keys(fakes), source)(...Object.values(fakes));
+  return { native: window.NativeApp, calls, document };
+}
+
+async function withWindow({ navigator, ...window }, run) {
+  const previous = { window: globalThis.window, navigator: Object.getOwnPropertyDescriptor(globalThis, 'navigator') };
+  globalThis.window = window;
+  if (navigator) Object.defineProperty(globalThis, 'navigator', { value: navigator, configurable: true, writable: true });
+  try {
+    return await run(require(path.join(staticRoot, 'js', 'domain', 'receiptImage.js')));
+  } finally {
+    globalThis.window = previous.window;
+    if (navigator) Object.defineProperty(globalThis, 'navigator', previous.navigator);
+  }
+}
+
+test('on Android, copying the receipt copies it and never opens the share sheet', async () => {
+  const { native, calls } = loadBridge();
+  await withWindow({ NativeApp: native }, async (receipt) => {
+    const canvas = { toDataURL: () => 'data:image/png;base64,QUJD' };
+    await receipt.copyCanvasImage(canvas, 'Mateo Vega');
+    // Cada imagen lleva su nombre: con el mismo, la app que pega podría mostrar la anterior.
+    await receipt.copyCanvasImage(canvas, 'Mateo Vega', 2);
+    expect(calls.copied).toEqual([{ uri: 'file:///cache/recibo-mateo-vega.png' }, { uri: 'file:///cache/recibo-mateo-vega-2.png' }]);
+    expect(calls.shared).toEqual([]);
+    expect(calls.sharedImages).toEqual([]);
+
+    expect(await receipt.shareOrDownloadPages([canvas, canvas], 'Mateo Vega', '*Persona: Mateo Vega*')).toBe('shared');
+    expect(calls.sharedImages).toEqual([{
+      uris: ['file:///cache/recibo-mateo-vega-1.png', 'file:///cache/recibo-mateo-vega-2.png'],
+      text: '*Persona: Mateo Vega*',
+      dialogTitle: 'Compartir recibo',
+    }]);
+  });
+});
+
+test('in a phone browser, a failed copy never opens the share sheet and closing it is not an error', async () => {
+  const shared = [];
+  const navigator = {
+    clipboard: { write: async () => { throw new Error('NotAllowedError'); } },
+    canShare: () => true,
+    share: async (data) => { shared.push(data); throw Object.assign(new Error('closed'), { name: 'AbortError' }); },
+  };
+  const canvas = { toBlob: (done) => done(new Blob(['x'], { type: 'image/png' })) };
+  await withWindow({ navigator, ClipboardItem: class {}, matchMedia: () => ({ matches: true }) }, async (receipt) => {
+    await expect(receipt.copyCanvasImage(canvas, 'Ana')).rejects.toThrow('NotAllowedError');
+    expect(shared).toEqual([]);
+    expect(await receipt.shareOrDownloadPages([canvas], 'Ana', 'pie')).toBe('shared');
+    expect(shared[0].files.map((file) => file.name)).toEqual(['recibo-ana.png']);
+  });
+});
+
+test('closing the Android share sheet is not an error, but a real failure is', async () => {
+  for (const message of ['Share canceled', "Can't share while sharing is in progress"]) {
+    const { native } = loadBridge({ share: async () => { throw new Error(message); } });
+    expect(await native.saveAndShareFile('a.png', 'QUJD')).toBe(false);
+  }
+  const { native } = loadBridge({ share: async () => { throw new Error('disk full'); } });
+  await expect(native.saveAndShareFile('a.png', 'QUJD')).rejects.toThrow('disk full');
+});
+
+test('the Android back button closes what is open before leaving the page', () => {
+  const { calls, document } = loadBridge();
+  document.dispatchEvent = (event) => { expect(event.key).toBe('Escape'); return false; };
+  calls.back({ canGoBack: true });
+  expect(calls.historyBack).toBe(0);
+  document.dispatchEvent = () => true;
+  calls.back({ canGoBack: false });
+  expect(calls.historyBack).toBe(0);
+  calls.back({ canGoBack: true });
+  expect(calls.historyBack).toBe(1);
+});
+
+test('the APK version and the minimum build required by the server match', () => {
+  const gradle = fs.readFileSync(path.join(projectRoot, 'mobile', 'android', 'app', 'build.gradle'), 'utf8');
+  const config = fs.readFileSync(path.join(projectRoot, 'controlpagos', 'config.py'), 'utf8');
+  expect(Number(config.match(/MIN_APP_BUILD = (\d+)/)[1])).toBeLessThanOrEqual(Number(gradle.match(/versionCode (\d+)/)[1]));
+});
+
+test('copying text falls back when the WebView rejects the clipboard, and only fails if both do', async () => {
+  const { app, context } = loadApp();
+  let copied = null;
+  let accept = true;
+  const area = { style: {}, focus() {}, select() {}, remove() {} };
+  Object.assign(context.document, {
+    activeElement: null,
+    body: { append() {} },
+    createElement: () => area,
+    execCommand: () => { if (accept) copied = area.value; return accept; },
+  });
+  context.navigator = { clipboard: { writeText: async () => { throw new Error('NotAllowedError'); } } };
+  await app.writeClipboardText('Persona: Casa');
+  expect(copied).toBe('Persona: Casa');
+  accept = false;
+  await expect(app.writeClipboardText('x')).rejects.toThrow('NotAllowedError');
 });

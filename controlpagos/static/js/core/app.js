@@ -857,23 +857,47 @@ const app = {
     }
     const modal = document.getElementById("receipt-modal");
     const content = document.getElementById("receipt-modal-content");
-    const title = document.getElementById("receipt-modal-title");
-    const canvas = document.getElementById("receipt-modal-canvas");
+    const list = document.getElementById("receipt-pages");
     const copyBtn = document.getElementById("receipt-copy-btn");
     const shareBtn = document.getElementById("receipt-share-btn");
-    if (!modal || !canvas) return;
+    if (!modal || !list) return;
 
-    title.textContent = `Recibo · ${name}`;
-    this.receiptImage.renderReceiptCanvas(canvas, name, type, group.items, { locale: "es-EC" });
-    copyBtn.onclick = () => this.copyReceiptCanvas("receipt-modal-canvas", name);
-    shareBtn.onclick = () => this.shareReceiptCanvas("receipt-modal-canvas", name);
+    const pages = this.receiptImage.buildReceiptPages(name, type, group.items);
+    const many = pages.length > 1;
+    const canShare = this.receiptImage.canShareImages();
+    document.getElementById("receipt-modal-title").textContent = `Recibo · ${name}`;
+
+    list.replaceChildren(...pages.map((canvas, i) => {
+      const page = document.createElement("div");
+      page.className = "receipt-page";
+      canvas.setAttribute("role", "img");
+      canvas.setAttribute("aria-label", many ? `Recibo de ${name}, imagen ${i + 1} de ${pages.length}` : `Recibo de ${name}`);
+      if (many) {
+        page.innerHTML = `<div class="receipt-page-bar"><span>Imagen ${i + 1} de ${pages.length}</span><button type="button" class="btn-ghost" aria-label="Copiar imagen ${i + 1}"><i class="fa-regular fa-copy" aria-hidden="true"></i>Copiar</button></div>`;
+        page.querySelector("button").onclick = (event) => this.copyReceiptImage(canvas, name, event.currentTarget, i + 1);
+      }
+      page.append(canvas);
+      return page;
+    }));
+
+    // Con varias imágenes se copia una a una: el portapapeles solo guarda la última.
+    const copyFirst = !canShare && !many;
+    copyBtn.className = copyFirst ? "btn-primary" : "btn-secondary";
+    copyBtn.style.display = many ? "none" : "";
+    copyBtn.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i>Copiar imagen';
+    copyBtn.onclick = () => this.copyReceiptImage(pages[0], name, copyBtn);
+    shareBtn.className = copyFirst ? "btn-secondary" : "btn-primary";
+    shareBtn.innerHTML = `<i class="fa-solid ${canShare ? "fa-share-nodes" : "fa-download"}" aria-hidden="true"></i>${canShare ? "Compartir" : "Descargar"}${many ? ` ${pages.length} imágenes` : canShare ? " imagen" : ""}`;
+    shareBtn.onclick = () => this.shareReceiptPages(pages, name, type);
 
     this.rememberFocus(modal);
+    clearTimeout(this._closeReceiptTimer);
     modal.classList.remove("hidden");
+    list.parentElement.scrollTop = 0;
     requestAnimationFrame(() => {
       content?.classList.remove("scale-95", "opacity-0");
       content?.classList.add("scale-100", "opacity-100");
-      copyBtn?.focus();
+      (copyFirst ? copyBtn : shareBtn).focus();
     });
   },
 
@@ -884,32 +908,37 @@ const app = {
     content?.classList.remove("scale-100", "opacity-100");
     content?.classList.add("scale-95", "opacity-0");
     this.restoreFocus(modal);
-    setTimeout(() => modal.classList.add("hidden"), 180);
+    clearTimeout(this._closeReceiptTimer);
+    this._closeReceiptTimer = setTimeout(() => modal.classList.add("hidden"), 180);
   },
 
-  async copyReceiptCanvas(canvasId, name) {
-    const canvas = document.getElementById(canvasId);
-    if (!canvas || !this.receiptImage) return;
+  async copyReceiptImage(canvas, name, button, number) {
     try {
-      const result = await this.receiptImage.copyCanvasImage(canvas, name);
-      if (result === "copied") this.showToast(`Imagen del recibo de ${name} copiada`);
-      else if (result === "shared") this.showToast(`Recibo de ${name} abierto para compartir`);
-      else this.showToast(`Recibo PNG de ${name} descargado`);
+      await this.receiptImage.copyCanvasImage(canvas, name, number);
+      button.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i>Copiada';
+      button.classList.add("is-copied");
+      this.showToast("Imagen copiada");
     } catch (err) {
       console.error(err);
-      this.showToast("No se pudo copiar la imagen del recibo", "error");
+      this.showToast(`No se pudo copiar la imagen. Usa «${this.receiptImage.canShareImages() ? "Compartir" : "Descargar"}»`, "error");
     }
   },
 
-  async shareReceiptCanvas(canvasId, name) {
-    const canvas = document.getElementById(canvasId);
-    if (!canvas || !this.receiptImage) return;
+  async shareReceiptPages(pages, name, type) {
+    if (this._sharingReceipt) return; // doble toque
+    this._sharingReceipt = true;
     try {
-      const result = await this.receiptImage.shareOrDownloadCanvas(canvas, name);
-      this.showToast(result === "shared" ? `Recibo de ${name} listo para compartir` : `Recibo PNG de ${name} descargado`);
+      // Pie de foto: persona y total, las dos primeras líneas del texto.
+      const caption = this.buildGroupDetailsText(name, type).split("\n").slice(0, 2).join("\n");
+      const result = await this.receiptImage.shareOrDownloadPages(pages, name, caption);
+      if (result === "downloaded") {
+        this.showToast(pages.length > 1 ? `${pages.length} imágenes descargadas` : "Imagen descargada");
+      }
     } catch (err) {
       console.error(err);
       this.showToast("No se pudo exportar la imagen del recibo", "error");
+    } finally {
+      this._sharingReceipt = false;
     }
   },
 
@@ -1579,19 +1608,39 @@ const app = {
     }, 200);
   },
 
-  copyGroupDetails(name, type) {
+  // Algunos WebView de Android rechazan navigator.clipboard aunque la página sea segura.
+  async writeClipboardText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (err) {
+      const previous = document.activeElement;
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.readOnly = true;
+      area.style.cssText = "position:fixed;top:0;opacity:0";
+      document.body.append(area);
+      area.focus({ preventScroll: true });
+      area.select();
+      const copied = document.execCommand("copy");
+      area.remove();
+      previous?.focus?.({ preventScroll: true });
+      if (!copied) throw err;
+    }
+  },
+
+  async copyGroupDetails(name, type) {
     const text = this.buildGroupDetailsText(name, type);
     if (!text) {
       this.showToast("No hay deuda pendiente para copiar", "error");
       return;
     }
-    navigator.clipboard.writeText(text).then(
-      () => this.showToast("Reporte copiado al portapapeles"),
-      (err) => {
-        console.error(err);
-        this.showToast("Error al copiar", "error");
-      }
-    );
+    try {
+      await this.writeClipboardText(text);
+      this.showToast("Reporte copiado al portapapeles");
+    } catch (err) {
+      console.error(err);
+      this.showToast("No se pudo copiar el texto", "error");
+    }
   },
 
   executeDelete(type, index) {
@@ -1654,7 +1703,7 @@ const app = {
     if (!items.length || !this.reportFormatter || typeof this.reportFormatter.buildGroupReportMessage !== "function") {
       return "";
     }
-    return this.reportFormatter.buildGroupReportMessage(name, type, items, { locale: "es-EC" });
+    return this.reportFormatter.buildGroupReportMessage(name, type, items);
   },
 
   saveInlineItem(type, name, cleanId) {

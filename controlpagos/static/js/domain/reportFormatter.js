@@ -33,52 +33,46 @@
     });
   }
 
-  // Persona y TOTAL PENDIENTE arriba; una sola lista cronológica por fecha con
-  // fecha+monto en línea 1 y detalle limpio debajo para que descripciones largas
-  // nunca distorsionen el mensaje en WhatsApp.
-  function buildGroupReportMessage(name, type, items, options) {
-    const config = options || {};
-    const locale = config.locale || "es-EC";
-    const validItems = (items || [])
+  // Estado de cuenta de una persona. El texto y la imagen salen de aquí para que digan lo mismo.
+  function buildStatement(name, type, items) {
+    const format = type === "classes" ? formatHours : formatMoney;
+    const currentYear = String(new Date().getFullYear());
+    const rows = (items || [])
       .filter((item) => !item.isNote)
-      .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
+      .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")))
+      .map((item) => {
+        const value = Number((type === "classes" ? item.hours : item.amount) || 0);
+        const [day, month, year] = formatDate(item.date).split("/");
+        return {
+          value,
+          amount: format(value),
+          // El año solo aparece si no es el actual.
+          date: day ? `${day}/${month}${year === currentYear ? "" : `/${year.slice(2)}`}` : "Sin fecha",
+          desc: String(item.desc || "").trim().replace(/\s+/g, " ") || "Sin detalle",
+        };
+      });
+    const total = rows.reduce((sum, row) => sum + row.value, 0);
+    const overpaid = type !== "savings" && total < -0.005;
+    const label = type === "savings" ? "TOTAL AHORRADO" : overpaid ? "SALDO A FAVOR" : "TOTAL PENDIENTE";
+    return { rows, person: `Persona: ${name}`, total: `${label}: ${format(overpaid ? -total : total)}` };
+  }
 
-    if (!validItems.length) {
-      return "";
-    }
-
-    const isClasses = type === "classes";
-    const total = validItems.reduce((sum, item) => {
-      return sum + Number(isClasses ? item.hours : item.amount);
-    }, 0);
-    const totalStr = isClasses ? formatHours(total) : formatMoney(total);
-
-    const lines = [
-      `*Persona: ${name}*`,
-      `*TOTAL PENDIENTE: ${totalStr}*`,
+  // Una línea por movimiento: en el celular el detalle ocupa poco y se lee de un vistazo.
+  function buildGroupReportMessage(name, type, items) {
+    const statement = buildStatement(name, type, items);
+    if (!statement.rows.length) return "";
+    return [
+      `*${statement.person}*`,
+      `*${statement.total}*`,
       "──────────────────",
       "*Detalle:*",
-      "",
-    ];
-
-    validItems.forEach((item, index) => {
-      const value = isClasses ? formatHours(item.hours) : formatMoney(item.amount);
-      const date = formatDate(item.date, locale);
-      const detail = String(item.desc || "").trim() || "Sin detalle";
-      lines.push(`• ${date} — *${value}*`);
-      lines.push(`  ${detail}`);
-      if (index < validItems.length - 1) {
-        lines.push("");
-      }
-    });
-
-    lines.push("──────────────────");
-    lines.push("Generado por ControlPagos");
-    return lines.join("\n");
+      ...statement.rows.map((row) => `${row.date} | *${row.amount}* | ${row.desc}`),
+    ].join("\n");
   }
 
   return {
     buildGroupReportMessage,
+    buildStatement,
     formatDate,
     formatHours,
     formatMoney,
