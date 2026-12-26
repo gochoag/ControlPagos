@@ -14,7 +14,11 @@ function quickAdd() {
 
 document.addEventListener("keydown", function (e) {
   if (e.key === "Escape") {
-    document.getElementById("mobile-menu")?.classList.add("hidden");
+    const menu = document.getElementById("mobile-menu");
+    if (menu && !menu.classList.contains("hidden")) {
+      menu.classList.add("hidden");
+      e.preventDefault();
+    }
     const dd = document.getElementById("theme-dropdown");
     if (dd && !dd.classList.contains("hidden")) {
       dd.classList.add("hidden");

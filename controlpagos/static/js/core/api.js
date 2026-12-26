@@ -320,8 +320,10 @@
         reader.onload = () => resolve(String(reader.result).split(',', 2)[1]);
         reader.readAsDataURL(blob);
       });
-      await window.NativeApp.saveAndShareFile(filename, base64);
-      return;
+      return window.NativeApp.saveAndShareFile(filename, base64, {
+        text: 'Copia de seguridad de ControlPagos',
+        dialogTitle: 'Guardar o compartir respaldo',
+      });
     }
 
     const link = document.createElement('a');
@@ -332,12 +334,13 @@
     link.click();
     link.remove();
     URL.revokeObjectURL(objectUrl);
+    return true;
   };
 
   app.downloadBackup = async function () {
     try {
-      await this._downloadFile('/api/backup', 'controlpagos_backup.json');
-      this.showToast('Respaldo JSON preparado');
+      const saved = await this._downloadFile('/api/backup', 'controlpagos_backup.json');
+      if (saved) this.showToast('Respaldo JSON preparado');
     } catch (error) {
       this.showToast(error.message, 'error');
     }

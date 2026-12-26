@@ -36,5 +36,5 @@ class Config:
     MAX_CONTENT_LENGTH = 2 * 1024 * 1024
     RATELIMIT_STORAGE_URI = "memory://"
     # Súbelo en el mismo PR que exige instalar un APK nuevo (cambio nativo o de dominio).
-    MIN_APP_BUILD = 2
+    MIN_APP_BUILD = 3
     APP_DOWNLOAD_URL = "https://github.com/gochoag/ControlPagos/releases/latest/download/controlpagos.apk"

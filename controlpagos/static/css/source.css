@@ -715,16 +715,21 @@ input:-webkit-autofill:active {
 .cp-modal-panel--receipt { max-width: 500px; }
 .receipt-modal-body {
   padding: 1.15rem 1.2rem;
-  display: flex;
-  justify-content: center;
   max-height: min(68vh, 540px);
   overflow-y: auto;
   background: var(--surface-canvas);
 }
-.wa-canvas-preview {
-  max-width: 100%; width: 420px; height: auto; border-radius: 8px;
+.receipt-pages { display: grid; gap: 1.1rem; justify-items: center; }
+.receipt-page { width: 100%; max-width: 400px; }
+.receipt-page canvas {
+  display: block; width: 100%; height: auto; border-radius: 8px;
   border: 1px solid var(--border-hairline); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
 }
+.receipt-page-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  min-height: 40px; margin-bottom: 0.35rem; color: var(--theme-text-muted); font-size: 0.82rem;
+}
+.receipt-page-bar .is-copied { color: var(--theme-positive); }
 
 /* --- MEMBRESÍAS (Alerta 1 día antes) --- */
 .alert-bell-badge {
@@ -858,6 +863,7 @@ input:-webkit-autofill:active {
   .chip, .copy-mini { height: 40px; }
   .icon-btn { width: 44px; height: 44px; }
   .add-record-btn { min-height: 44px; }
+  .receipt-page-bar .btn-ghost { min-height: 44px; }
   .link-btn { min-height: 40px; display: inline-flex; align-items: center; }
   .search-wrap .input-field { height: 44px; font-size: 16px; }
   .chip-sort { height: 44px; }

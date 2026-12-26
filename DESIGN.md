@@ -34,7 +34,6 @@ colors:
   receipt-ink: "#111827"
   receipt-ink-secondary: "#4b5563"
   receipt-negative: "#b42336"
-  receipt-rule: "#e5e7eb"
 typography:
   display:
     fontFamily: "\"Segoe UI Variable\", \"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, system-ui, sans-serif"
@@ -186,8 +185,8 @@ components:
     backgroundColor: "{colors.receipt-paper}"
     textColor: "{colors.receipt-ink}"
     rounded: "{rounded.sm}"
-    width: "460px"
-    padding: "38px 32px"
+    width: "400px"
+    padding: "20px 22px"
 ---
 
 # Design System: ControlPagos
