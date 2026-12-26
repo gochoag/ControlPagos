@@ -7,13 +7,13 @@ Bitácora para ponerse al día rápido: qué se hizo y qué se decidió, por fec
 - **En producción:** `https://controlpagos.cfd` desplegado en el VPS (Cloudflare + DNSSEC + nginx + PostgreSQL compartido).
 - **Datos y app:**
   - usuario `ochy` creado y `bd.json` cargado en producción;
-  - APK `app-v2` (firmado en el CI) instalado y funcionando;
+  - APK `app-v3.0.0` (firmado y publicado por el CI) instalado en el teléfono del usuario;
   - keystore en `%USERPROFILE%\claves-controlpagos\`, con copia en el gestor de contraseñas.
 - **Vigilancia:** monitor de Uptime Kuma (HTTP con palabra clave `ok` en `/health`, aviso por Telegram). HSTS activo en Cloudflare: 6 meses, con subdominios, sin preload.
 - **Pendiente:**
   1. Apagar PythonAnywhere.
   2. Subir los cambios locales pendientes: `.gitignore` con `*.pem`/`*.key`/`*.crt`, cabeceras duplicadas eliminadas y esta bitácora.
-  3. Hacer el merge de P005 (publica `app-v3.0.0`) e instalarla una última vez desde el navegador.
+  3. Comprobar la primera actualización real desde la app (3.0.0 → siguiente): permiso «instalar apps desconocidas» y aviso de Play Protect.
 
 ---
 
@@ -24,8 +24,10 @@ Bitácora para ponerse al día rápido: qué se hizo y qué se decidió, por fec
 - **Tags `app-vX.Y.Z`** (decisión del usuario): salen de `versionName` y los crea el CI. `versionCode` sigue siendo un entero porque lo exige Android.
 - **Instalador nativo:** `AppUpdatePlugin.java` abre el instalador de Android con el APK descargado y rechaza los de otra app. La descarga usa `Filesystem.downloadFile`, ya instalado (obsoleto desde la 7.1; si desaparece, pasar a `@capacitor/file-transfer`). Entra en la versión 3.0.0, que nunca llegó a publicarse.
 - **Pantalla (P005,** `design/2026-12-25-P005-actualizacion-app/`**):** `showUpdateRequired` en `native-bridge.js` y `.update-*` en `source.css`. Usa la placa del login; el botón se llena con el avance. Si se cancela en Android, «Instalar» no vuelve a descargar. Los APK sin `AppUpdate` conservan la descarga por navegador.
-- Probado en MuMuPlayer con el código final: descarga real desde GitHub, rechazo de un APK ajeno, corte de red a medias, reintento, cancelar y reabrir sin descargar, y paso de la build 3 a la 4. **Sin probar:** el permiso «instalar apps desconocidas» (MuMu no lo pide) y el workflow en GitHub. MuMu trae WebView 110, sin `color-mix()`: allí toda la app se ve sin bordes.
+- Probado en MuMuPlayer con el código final: descarga real desde GitHub, rechazo de un APK ajeno, corte de red a medias, reintento, cancelar y reabrir sin descargar, y paso de la build 3 a la 4. **Sin probar:** el permiso «instalar apps desconocidas» (MuMu no lo pide) y una actualización entre dos releases reales. El workflow ya publicó `app-v3.0.0` antes de desplegar. MuMu trae WebView 110, sin `color-mix()`: allí toda la app se ve sin bordes.
 - Plugins Impeccable y `frontend-design` activados en `.claude/settings.local.json`; se cargan al abrir una sesión nueva.
+- **«Instalando…» sin fin en el teléfono (Infinix, Android 13):** no era el APK. Play Protect quería mostrar un aviso, Google Play cerraba su propia ventana (`PlayProtectDialogsActivity started without readable params; finishing`) y el instalador esperaba para siempre. Se arregló forzando la detención de Google Play Store, abriéndola de nuevo y cerrando la ventana colgada: si no se cierra, Android la vuelve a mostrar en vez de empezar otra instalación.
+- El aviso real dice «Play Protect no vio una app de este desarrollador antes»; al aceptarlo, la 3.0.0 se instaló. Por ADB no aparece. Puede repetirse en próximas versiones.
 
 ---
 
