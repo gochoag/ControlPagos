@@ -65,11 +65,11 @@ Mantén este archivo sincronizado con [CLAUDE.md](CLAUDE.md) (usado por Claude C
 
 - La única fuente de verdad es el repo `infra-vps-tecnomovil` (guía + `plantillas/` agnósticas del lenguaje). **No copies de otros proyectos** (p. ej. DawerTech).
 - `deploy/deploy-produccion/compose.yml` debe pasar `vps-check`. Usuario 10001, solo lectura, `/tmp` como tmpfs. El healthcheck usa `python -c urllib` (la imagen slim no trae `wget`).
-- CI (`.github/workflows/deploy.yml`): Pruebas → Imagen (vps-check, hadolint, build, Trivy, prueba de consumo) → Desplegar. La prueba de consumo arranca sin base ni secretos (`env_prueba`).
+- CI (`.github/workflows/deploy.yml`): Pruebas → APK (solo si sube su versión) → Imagen (vps-check, hadolint, build, Trivy, prueba de consumo) → Desplegar. La prueba de consumo arranca sin base ni secretos (`env_prueba`).
 - Dominio: `controlpagos.cfd` (raíz, detrás de Cloudflare).
 
 ## App móvil
 
 - Es un WebView remoto: los cambios web llegan solos. Solo los cambios **nativos** (plugins, `capacitor.config.json`, `android/`) requieren APK nuevo.
-- Si un cambio exige APK nuevo, en el mismo PR: sube `versionCode` en `mobile/android/app/build.gradle` e iguala `MIN_APP_BUILD` en `controlpagos/config.py`. El tag `app-v<versionCode>` (workflow `apk.yml`) se sube sobre el último commit del PR **antes del merge**: si se despliega antes de que exista el release, el bloqueo descarga el APK viejo.
+- Si un cambio exige APK nuevo, en el mismo PR: sube `versionCode` (entero) y `versionName` (`X.Y.Z`) en `mobile/android/app/build.gradle` e iguala `MIN_APP_BUILD` a `versionCode` en `controlpagos/config.py`. **No crees tags a mano**: tras el merge, el CI (`apk.yml`, llamado por `deploy.yml`) publica el release `app-vX.Y.Z` y solo entonces despliega. Si cambia la parte nativa sin subir la versión, el PR falla.
 - Si tocas `mobile/src/native-bridge.js`, ejecuta `npm run build:bridge` (en `mobile/`): el bundle servido vive en `controlpagos/static/js/mobile/`.

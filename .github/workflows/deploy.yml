@@ -1,5 +1,5 @@
 # Adaptado de infra-vps-tecnomovil/plantillas/github-workflow-deploy.yml.
-# Flujo: Pruebas -> Imagen (vps-check, hadolint, build, Trivy, prueba de consumo) -> Desplegar -> aviso por Telegram si falla.
+# Flujo: Pruebas -> APK (solo si sube su versión) -> Imagen (vps-check, hadolint, build, Trivy, prueba de consumo) -> Desplegar -> aviso por Telegram si falla.
 # En un PR solo se prueba; con merge a main, además se publica en GHCR y se despliega en el VPS.
 name: Desplegar
 on:
@@ -45,8 +45,16 @@ jobs:
       - name: Pruebas del frontend
         run: bun test
 
-  vps:
+  # Va antes de desplegar: MIN_APP_BUILD no puede exigir un APK que aún no se ha publicado.
+  apk:
     needs: pruebas
+    permissions:
+      contents: write
+    uses: ./.github/workflows/apk.yml
+    secrets: inherit
+
+  vps:
+    needs: [pruebas, apk]
     uses: JuanRZAR/infra-vps-tecnomovil/.github/workflows/deploy.yml@v1
     with:
       proyecto: controlpagos

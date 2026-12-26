@@ -788,26 +788,31 @@ test('memberships are listed by payment date, inactive ones last', () => {
   expect(container.innerHTML.slice(container.innerHTML.indexOf('Pronto'))).toContain("app.editItem('memberships', 3)");
 });
 
-function loadBridge({ share = async () => {} } = {}) {
+function loadBridge({ share = async () => {}, fetch, ...native } = {}) {
   const source = fs.readFileSync(path.join(projectRoot, 'mobile', 'src', 'native-bridge.js'), 'utf8').replace(/^import .*$/gm, '');
   const calls = { shared: [], sharedImages: [], copied: [], back: null, historyBack: 0 };
   const window = { history: { back() { calls.historyBack += 1; } }, location: {} };
-  const document = { readyState: 'loading', addEventListener() {}, dispatchEvent: () => true };
+  const document = { readyState: 'loading', addEventListener(name, handler) { calls.ready = handler; }, dispatchEvent: () => true };
   const fakes = {
-    window, document,
+    window, document, fetch,
     KeyboardEvent: class { constructor(type, init) { Object.assign(this, { type }, init); } },
-    App: { addListener(name, handler) { if (name === 'backButton') calls.back = handler; } },
-    Capacitor: { isNativePlatform: () => true, getPlatform: () => 'android' },
+    App: { addListener(name, handler) { if (name === 'backButton') calls.back = handler; }, getInfo: async () => ({ build: '3' }) },
+    Capacitor: { isNativePlatform: () => true, getPlatform: () => 'android', isPluginAvailable: () => native.canInstall },
     registerPlugin: () => ({
       copy: async (options) => { calls.copied.push(options); },
       share: async (options) => { calls.sharedImages.push(options); },
+      install: native.install,
     }),
     BiometricAuth: {}, SecureStorage: {}, Directory: { Cache: 'CACHE' },
-    Filesystem: { writeFile: async ({ path: file }) => ({ uri: `file:///cache/${file}` }) },
+    Filesystem: {
+      writeFile: async ({ path: file }) => ({ uri: `file:///cache/${file}` }),
+      addListener: async (name, handler) => { calls.progress = handler; return { remove() { calls.progress = null; } }; },
+      downloadFile: native.downloadFile,
+    },
     Share: { share: async (options) => { calls.shared.push(options); return share(options); } },
   };
   new Function(...Object.keys(fakes), source)(...Object.values(fakes));
-  return { native: window.NativeApp, calls, document };
+  return { native: window.NativeApp, calls, document, window };
 }
 
 async function withWindow({ navigator, ...window }, run) {
@@ -879,10 +884,81 @@ test('the Android back button closes what is open before leaving the page', () =
   expect(calls.historyBack).toBe(1);
 });
 
+// Muestra la pantalla de actualización sobre un DOM mínimo: basta con el texto y el botón.
+async function openUpdateScreen(options) {
+  const element = () => ({
+    attrs: {}, style: { setProperty() {} }, classList: { toggle() {} },
+    setAttribute(name, value) { this.attrs[name] = String(value); },
+    getAttribute(name) { return this.attrs[name]; },
+    addEventListener(name, handler) { this.click = handler; },
+    focus() {},
+  });
+  const text = element();
+  const button = Object.assign(element(), { firstElementChild: element() });
+  let shown = 0;
+  const { calls, document, window } = loadBridge({
+    ...options,
+    fetch: async () => ({ ok: true, json: async () => ({ minBuild: options.minBuild ?? 4, downloadUrl: 'https://github.com/app.apk' }) }),
+  });
+  document.createElement = () => Object.assign(element(), { querySelector: (selector) => (selector === 'button' ? button : text) });
+  document.body = { appendChild() { shown += 1; } };
+  await calls.ready();
+  return { calls, window, button, text, shown: () => shown, label: () => button.firstElementChild.textContent };
+}
+
+test('the app downloads and installs its update without leaving, retries after a failure and reuses the download', async () => {
+  const downloads = [];
+  const installs = [];
+  let online = false;
+  const screen = await openUpdateScreen({
+    canInstall: true,
+    async downloadFile({ url }) {
+      downloads.push(url);
+      if (!online) throw new Error('sin conexión');
+      screen.calls.progress({ bytes: 3355443, contentLength: 5844112 });
+      expect(screen.label()).toBe('Descargando 3,2 de 5,6 MB');
+      screen.button.click(); // tocar otra vez mientras descarga no hace nada
+      return { path: '/cache/controlpagos.apk' };
+    },
+    install: async (options) => { installs.push(options); },
+  });
+  expect(screen.shown()).toBe(1);
+  expect(screen.label()).toBe('Actualizar');
+
+  await screen.button.click();
+  expect(screen.label()).toBe('Reintentar');
+  expect(installs).toEqual([]);
+
+  online = true;
+  await screen.button.click();
+  expect(screen.label()).toBe('Instalar');
+  expect(downloads).toEqual(['https://github.com/app.apk', 'https://github.com/app.apk']);
+
+  await screen.button.click(); // canceló en Android: se reabre el instalador sin descargar otra vez
+  expect(downloads).toHaveLength(2);
+  expect(installs).toEqual([{ path: '/cache/controlpagos.apk' }, { path: '/cache/controlpagos.apk' }]);
+  expect(screen.window.location.href).toBeUndefined();
+});
+
+test('an APK that cannot install updates falls back to the browser, and an up-to-date one sees nothing', async () => {
+  const old = await openUpdateScreen({ canInstall: false });
+  expect(old.label()).toBe('Descargar');
+  await old.button.click();
+  expect(old.window.location.href).toBe('https://github.com/app.apk');
+  expect((await openUpdateScreen({ canInstall: true, minBuild: 3 })).shown()).toBe(0);
+});
+
 test('the APK version and the minimum build required by the server match', () => {
   const gradle = fs.readFileSync(path.join(projectRoot, 'mobile', 'android', 'app', 'build.gradle'), 'utf8');
   const config = fs.readFileSync(path.join(projectRoot, 'controlpagos', 'config.py'), 'utf8');
   expect(Number(config.match(/MIN_APP_BUILD = (\d+)/)[1])).toBeLessThanOrEqual(Number(gradle.match(/versionCode (\d+)/)[1]));
+  expect(gradle).toMatch(/versionName "\d+\.\d+\.\d+"/); // de aquí sale el tag app-vX.Y.Z
+});
+
+test('the server is never deployed before the APK it requires is published', () => {
+  const deploy = fs.readFileSync(path.join(projectRoot, '.github', 'workflows', 'deploy.yml'), 'utf8');
+  expect(deploy).toContain('uses: ./.github/workflows/apk.yml');
+  expect(deploy).toMatch(/ {2}vps:\s+needs: \[pruebas, apk\]/);
 });
 
 test('copying text falls back when the WebView rejects the clipboard, and only fails if both do', async () => {

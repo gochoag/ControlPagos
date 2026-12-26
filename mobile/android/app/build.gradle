@@ -7,9 +7,10 @@ android {
         applicationId "com.controlpagos.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        // Súbelo en cada APK nuevo; si el backend debe exigirlo, iguala MIN_APP_BUILD en controlpagos/config.py.
+        // Sube ambos en cada APK nuevo: el CI publica el release app-v<versionName>.
+        // Si el backend debe exigirlo, iguala MIN_APP_BUILD en controlpagos/config.py a versionCode.
         versionCode 3
-        versionName "3.0"
+        versionName "3.0.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

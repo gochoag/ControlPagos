@@ -80,8 +80,7 @@ Los tests borran y recrean las tablas de la base `pruebas`: nunca apuntes `TEST_
 
 ```text
 PR a main:    Pruebas (pytest sobre PostgreSQL + bun) → Imagen (vps-check, hadolint, build, Trivy, prueba de consumo)
-push a main:  lo anterior → imagen a GHCR → despliegue azul/verde (volcado + migrate + /health) → aviso a Telegram si falla
-tag app-v*:   APK firmado → GitHub Release (ver mobile/README.md)
+push a main:  Pruebas → APK firmado en GitHub Releases, solo si sube su versión (ver mobile/README.md) → imagen a GHCR → despliegue azul/verde (volcado + migrate + /health) → aviso a Telegram si falla
 ```
 
 Las migraciones deben ser compatibles con la versión anterior: durante unos segundos conviven las dos.

@@ -1,9 +1,9 @@
-# Compila, firma y publica el APK al subir un tag app-v<versionCode> (ver mobile/README.md).
-# La app descarga releases/latest/download/controlpagos.apk cuando el backend exige una build mayor.
+# Compila, firma y publica el APK (release y tag app-v<versionName>) cuando sube la versión en build.gradle.
+# Lo llama deploy.yml antes de desplegar: cuando el backend exige una build, su release ya existe.
+# En un PR solo comprueba la versión y que compila (ver mobile/README.md).
 name: APK
 on:
-  push:
-    tags: ["app-v*"]
+  workflow_call:
 
 permissions:
   contents: write
@@ -13,27 +13,47 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: El tag debe coincidir con versionCode
+      - name: ¿Hace falta un APK nuevo?
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          code=$(grep -oP 'versionCode \K\d+' mobile/android/app/build.gradle)
-          [ "app-v$code" = "$GITHUB_REF_NAME" ] || { echo "::error::El tag $GITHUB_REF_NAME no coincide con versionCode $code"; exit 1; }
+          gradle=mobile/android/app/build.gradle
+          tag="app-v$(grep -oP 'versionName "\K[^"]+' "$gradle")"
+          code=$(grep -oP 'versionCode \K\d+' "$gradle")
+          last=$(gh release view --json tagName --jq .tagName)
+          last_code=$(git show "$last:$gradle" | grep -oP 'versionCode \K\d+')
+          if [ "$tag" = "$last" ]; then
+            git diff --quiet "$last" HEAD -- mobile ':!mobile/src' ':!mobile/*.md' ':!mobile/*.bat' \
+              || { echo "::error::Cambió la parte nativa desde $last: sube versionCode y versionName en $gradle"; exit 1; }
+            echo "$last ya está publicado y la parte nativa no cambió."
+            exit 0
+          fi
+          [ "$code" -gt "$last_code" ] || { echo "::error::versionCode $code debe ser mayor que el de $last ($last_code)"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-java@v4
+        if: steps.version.outputs.tag
         with:
           distribution: temurin
           java-version: "21"
       - uses: actions/setup-node@v4
+        if: steps.version.outputs.tag
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: mobile/package-lock.json
 
       - name: Dependencias y proyecto Android
+        if: steps.version.outputs.tag
         working-directory: mobile
         run: npm ci && npx cap sync android
 
       - name: Compilar APK firmado
+        if: steps.version.outputs.tag
         working-directory: mobile/android
         env:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
@@ -50,8 +70,10 @@ jobs:
           rm -f "$ANDROID_KEYSTORE_PATH"
 
       - name: Publicar release
+        if: steps.version.outputs.tag && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/controlpagos.apk" \
-            --title "App $GITHUB_REF_NAME" --notes "APK firmado de ControlPagos." --latest
+          gh release create "$TAG" "$RUNNER_TEMP/controlpagos.apk" --target "$GITHUB_SHA" \
+            --title "App ${TAG#app-}" --notes "APK firmado de ControlPagos." --latest

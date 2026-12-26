@@ -776,6 +776,23 @@ input:-webkit-autofill:active {
 .field-group { display: flex; flex-direction: column; gap: 0.35rem; margin-bottom: 0.9rem; }
 .field-label { font-size: 0.84rem; font-weight: 550; color: var(--theme-text-muted); }
 
+/* Actualización obligatoria de la app Android (native-bridge.js) */
+.update-screen {
+  position: fixed; inset: 0; z-index: 300; display: flex; align-items: center; justify-content: center;
+  padding: 1.5rem; background: var(--theme-bg-900); outline: none;
+}
+/* Alto reservado: la placa no salta al cambiar el mensaje */
+.update-text { min-height: 5.6em; margin: 0 0 1.1rem; font-size: 0.95rem; line-height: 1.4; color: var(--theme-text); text-wrap: pretty; }
+.update-text.is-error { color: var(--theme-negative); }
+/* El botón se llena con el avance: misma pieza, mismo sitio */
+.update-btn { position: relative; overflow: hidden; width: 100%; height: 48px; font-size: 0.95rem; font-variant-numeric: tabular-nums; }
+.update-btn span { position: relative; }
+.update-btn[aria-disabled="true"], .update-btn[aria-disabled="true"]:hover { background: var(--theme-bg-700); cursor: default; transform: none; }
+.update-btn[aria-disabled="true"]::before {
+  content: ""; position: absolute; inset: 0; background: var(--theme-action);
+  transform: scaleX(var(--progress, 0)); transform-origin: left; transition: transform 160ms linear;
+}
+
 .state-panel {
   max-width: 440px; margin: 3rem auto; padding: 1.75rem;
   border-radius: 12px; border: 1px solid var(--border-hairline);
